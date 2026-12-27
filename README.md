@@ -1,6 +1,19 @@
 # vim.ttf
 A Vim-like text editor inside an OpenType font.
 
+I never understood why people debated what the best editor is. It's like debating
+what the best sun is. We all know it's Vim, and the only question is how to put Vim
+in more applications that process keyboard input. It's very annoying to be using
+Google Docs and be trying to get back to normal mode, only to realize it doesn't
+have one.
+
+Well, with Vim.ttf, we don't need to any more. It's a font that's Vim. You just use
+your keyboard as you normally would in Vim, the only editor that exists, and Vim.ttf
+takes care of the rest. No software to install, no code to worry about, just font.
+
+And, lucky you, you can try it right now at
+<https://skorokithakis.github.io/vim.ttf/>, on a page which also isn't an editor.
+
 ## Build
 
 ```sh
