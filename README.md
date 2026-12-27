@@ -1,4 +1,7 @@
 # vim.ttf
+
+[![Vibe-coded: 10 out of 10](https://skorokithakis.github.io/viberater/keys/10.svg)](https://skorokithakis.github.io/viberater/)
+
 A Vim-like text editor inside an OpenType font.
 
 I never understood why people debated what the best editor is. It's like debating
