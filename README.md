@@ -1,6 +1,6 @@
 # vim.ttf
 
-[![Vibe-coded: 10 out of 10](https://skorokithakis.github.io/viberater/keys/10.svg)](https://skorokithakis.github.io/viberater/)
+[![Vibe-coded: 9 out of 10](https://skorokithakis.github.io/viberater/keys/9.svg)](https://skorokithakis.github.io/viberater/)
 
 A Vim-like text editor inside an OpenType font.
 
