@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vim.ttf demo</title>
+<style>
+  @font-face {
+    font-family: "Vim";
+    src: url("Vim.ttf") format("truetype");
+    font-display: block;
+  }
+
+  :root {
+    --ink: #1b1b18;
+    --muted: #5d5c55;
+    --paper: #f5f4ef;
+    --rule: #d5d2c7;
+    --screen: #11110f;
+    --screen-ink: #ecebe4;
+    --focus: #2563eb;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+
+  main {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 32px 20px 56px;
+  }
+
+  h1 {
+    margin: 0 0 8px;
+    font-size: 26px;
+    line-height: 1.2;
+    font-weight: 650;
+  }
+
+  h2 {
+    margin: 32px 0 10px;
+    padding-top: 18px;
+    border-top: 1px solid var(--rule);
+    font-size: 17px;
+    line-height: 1.3;
+    font-weight: 650;
+  }
+
+  p { margin: 0 0 12px; max-width: 62ch; }
+
+  a { color: var(--ink); text-underline-offset: 3px; }
+
+  code {
+    font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    background: #e9e6db;
+    padding: 1px 4px;
+    border-radius: 2px;
+  }
+
+  pre {
+    margin: 0 0 12px;
+    padding: 10px 12px;
+    background: #e9e6db;
+    border-radius: 3px;
+    overflow-x: auto;
+    font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+
+  pre code { background: none; padding: 0; }
+
+  .toggle {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .toggle-label {
+    display: inline-block;
+    padding: 5px 10px;
+    border: 1px solid #b8b4a7;
+    border-radius: 3px;
+    background: #fffdf8;
+    font-size: 13px;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .toggle:focus-visible + .toggle-label {
+    outline: 2px solid #1b1b18;
+    outline-offset: 2px;
+  }
+
+  .toggle:checked + .toggle-label {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: #fffdf8;
+  }
+
+  .demo {
+    margin-top: 14px;
+    display: flex;
+    align-items: flex-start;
+    gap: 18px;
+    flex-wrap: wrap;
+  }
+
+  .editor-notes {
+    flex: 1 1 30ch;
+    max-width: 38ch;
+    padding-top: 2px;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  .editor-notes p { margin: 0 0 8px; }
+
+  @media (max-width: 600px) {
+    .demo { flex-direction: column; }
+    .editor-notes { order: -1; max-width: none; }
+  }
+
+  .screen-wrap {
+    display: inline-block;
+    padding: 8px;
+    background: var(--screen);
+    border: 1px solid #2b2b27;
+    border-radius: 4px;
+  }
+
+  .screen {
+    width: 16.7em;
+    height: 30.3em;
+    padding: 0.15em 0.1em;
+    border: 0;
+    overflow: hidden;
+    white-space: pre;
+    resize: none;
+    background: var(--screen);
+    color: var(--screen-ink);
+    caret-color: transparent;
+    font-family: "Vim", monospace;
+    font-size: 16px;
+    line-height: 1;
+  }
+
+  .screen::selection { background: #4c4ab0; }
+
+  .screen:focus {
+    outline: 2px solid var(--focus);
+    outline-offset: 3px;
+  }
+
+  #rawmode:checked ~ .demo .screen-wrap {
+    display: block;
+    flex: 1 1 34ch;
+    min-width: 0;
+    background: #fffdf8;
+    border-color: #b8b4a7;
+  }
+
+  #rawmode:checked ~ .demo .screen {
+    width: 100%;
+    height: 3.6em;
+    padding: 0.6em 0.7em;
+    overflow: auto;
+    background: #fffdf8;
+    color: var(--ink);
+    caret-color: var(--ink);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 14px;
+    line-height: 1.4;
+  }
+
+  .downloads { padding-left: 18px; margin: 8px 0 0; }
+  .downloads li { margin: 4px 0; }
+  .meta { color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Vim.ttf demo</h1>
+  <p>This box is a single raw history line. The font turns it into a terminal view: monospace text, a block cursor, and a mode and position status row.</p>
+
+  <input type="checkbox" id="rawmode" class="toggle">
+  <label for="rawmode" class="toggle-label">Show raw history</label>
+
+  <div class="demo">
+    <div class="screen-wrap">
+      <div
+        id="editor"
+        class="screen"
+        contenteditable="true"
+        spellcheck="false"
+        autocapitalize="off"
+        autocomplete="off"
+        aria-label="Raw Vim history"
+      >ihello world|second line\</div>
+    </div>
+    <div class="editor-notes">
+      <p><strong>Limit:</strong> one raw line, up to 32 printable ASCII keys (0x20 to 0x7E).</p>
+      <p><strong>Failure:</strong> Enter adds an HTML line break the font does not read; use <code>|</code> instead of Enter. Keys past 32 stay in the raw text and are not rendered.</p>
+      <p><strong>Recovery:</strong> open Show raw history and remove extra keys beyond 32 with Backspace, or select all and clear with Ctrl+A then Backspace.</p>
+    </div>
+  </div>
+
+  <p class="meta">Clear the screen with Ctrl+A then Backspace and type. <code>|</code> starts a new line, <code>\</code> leaves insert mode. Backspace removes the last raw key, which is undo.</p>
+
+  <h2>Keys</h2>
+  <p>Normal mode: <code>i</code> insert before the cursor, <code>a</code> insert after it, <code>h</code> and <code>l</code> move, <code>x</code> deletes a character, <code>j</code> and <code>k</code> move between lines, <code>0</code> and <code>$</code> jump to line ends, <code>dd</code> deletes the line. Insert mode takes printable ASCII, <code>|</code> for a line break, and <code>\</code> to leave insert mode.</p>
+
+  <h2>Examples</h2>
+  <pre><code>ihello world|second line\</code></pre>
+  <p>Two lines, with spaces kept and the cursor on the last character.</p>
+  <pre><code>iabc|def\kiX\</code></pre>
+  <p>Move up to the first line and insert X before c, giving <code>abXc</code> on line one.</p>
+  <pre><code>iabc\hx</code></pre>
+  <p>Delete b, giving <code>ac</code>. Press Backspace to drop the final <code>x</code> and return to <code>abc</code>.</p>
+
+  <h2>Build and test</h2>
+  <pre><code>./build_font.py
+./test_vim_font.py</code></pre>
+  <p>Builds are byte-reproducible. The build script needs Python 3.11 or newer and fontTools; the test script also needs uharfbuzz. Both run with uv.</p>
+
+  <h2>Limits</h2>
+  <p>The history holds up to 32 printable ASCII keys (bytes 0x20 to 0x7E) on one line. <code>|</code> is always a line break in insert mode, so it cannot be typed literally. The view has 33 columns, 32 text rows, and one status row. Empty history has no shaped glyphs, so type at least one key to see the view. The font is about 1.8 MB; shaping in HarfBuzz takes about 0.3 ms for short histories and 2.3 ms at 32 keys.</p>
+
+  <h2>Download</h2>
+  <ul class="downloads">
+    <li><a href="Vim.ttf" download>Vim.ttf</a> (the built font)</li>
+    <li><a href="build_font.py" download>build_font.py</a>, <a href="outlines.json" download>outlines.json</a>, <a href="test_vim_font.py" download>test_vim_font.py</a>, <a href="README.md" download>README.md</a></li>
+    <li><a href="LICENSE-DejaVu.txt">LICENSE-DejaVu.txt</a> for the DejaVu character outlines</li>
+  </ul>
+</main>
+</body>
+</html>
