@@ -21,18 +21,15 @@ import build_font
 EXPLAINER_DIRECTORY = ROOT / "explainer"
 FONT_PATH = ROOT / "Vim.ttf"
 
-# Measured on one machine with build_font.py --max-keys N. Do not rebuild all
-# nine fonts on each run.
+# Measured on one machine with build_font.py --max-keys N. Each row is
+# (key limit, font bytes, glyph count, rlig lookup count, build seconds).
 SIZES = [
-    (4, 278420, 6138, 193, 1.01),
-    (8, 469100, 10214, 427, 1.97),
-    (12, 697512, 14418, 709, 2.91),
-    (16, 914312, 18750, 1039, 4.91),
-    (20, 1138328, 23210, 1417, 6.32),
-    (24, 1369576, 27798, 1843, 8.42),
-    (28, 1608064, 32514, 2317, 12.52),
-    (32, 1853776, 37358, 2839, 15.10),
-    (36, 2106776, 42330, 3409, 21.87),
+    (4, 2145772, 46939, 321, 22.43),
+    (8, 2159664, 47323, 543, 23.97),
+    (16, 2189956, 48101, 1131, 24.40),
+    (32, 2250612, 49637, 2883, 28.61),
+    (64, 2375188, 52709, 7203, 38.94),
+    (128, 2628464, 58863, 15843, 105.62),
 ]
 
 
@@ -52,11 +49,15 @@ def build_features_for_committed_font() -> str:
         return temporary_feature_file.read_text()
 
 
-def rlig_lookup_names(feature_text: str) -> dict[int, str]:
+def rlig_feature_names(feature_text: str) -> list[str]:
     feature_body = re.search(r"feature rlig \{(.*?)\} rlig;", feature_text, re.S)
     if feature_body is None:
         raise ValueError("The generated feature file has no rlig feature.")
-    top_level_names = re.findall(r"lookup (\S+);", feature_body.group(1))
+    return re.findall(r"lookup (\S+);", feature_body.group(1))
+
+
+def rlig_lookup_names(feature_text: str) -> dict[int, str]:
+    top_level_names = rlig_feature_names(feature_text)
     glyph_substitution = TTFont(str(FONT_PATH))["GSUB"].table
     feature = next(
         feature_record.Feature
@@ -142,6 +143,9 @@ STATE_LABELS = {
     "st_dd": "dd",
     "st_ddd": "dd",
     "st_del": "deleting",
+    "st_del2": "line deleted",
+    "st_last": "last line",
+    "st_last2": "last line deleted",
     "st_z": "line start",
 }
 
@@ -175,6 +179,10 @@ def chip_parts(name: str) -> tuple[str, str]:
         return "bit", name[-1]
     if match := re.fullmatch(r"col(\d+)", name):
         return "col", match.group(1)
+    if match := re.fullmatch(r"cnt(\d+)", name):
+        return "count", match.group(1)
+    if match := re.fullmatch(r"rem(\d+)", name):
+        return "remain", match.group(1)
     if name in STATE_LABELS:
         return "state", STATE_LABELS[name]
     if match := re.fullmatch(r"(j|k)(2?)st(\d+)", name):
@@ -234,11 +242,13 @@ def tape(glyphs: list[str], previous: list[str] | None = None) -> str:
 
 PREFIXES = sorted(
     [
-        "tok", "dec", "pending", "insclass", "normclass", "inscell", "inspipe",
-        "delkey", "deldead", "ibstate", "xdel", "xres", "xclean", "lgate",
-        "clean1", "rmove1", "catch1", "postclean1", "jnl", "delnl", "deldcells",
-        "dellast", "cross1", "cross2", "resetcol", "jkconv", "deldnl", "ddclean",
-        "colnlreset", "rmove2", "catch2", "j2clean",
+        "tok", "dec", "pending", "insclass", "insgate", "normclass", "inscell",
+        "inspipe", "delkey", "deldead", "incins", "ibstate", "xdel", "xdec",
+        "xres", "xclean", "lgate", "clean1", "rmove1", "cntm1", "catch1",
+        "postclean1", "jnl", "delnl", "cntdcells", "cntdnl", "deldcells",
+        "dellast", "cross1", "crosscnt", "cross2", "resetcol", "jkconv",
+        "deldnl", "ddclean", "cntib", "cntnlleft", "colnlreset", "rmove2",
+        "cntm2", "catch2", "j2clean",
     ],
     key=len,
     reverse=True,
@@ -246,12 +256,15 @@ PREFIXES = sorted(
 
 DESCRIPTIONS = {
     "init_key_rest": "Turn every typed character after the first into a key glyph.",
-    "init_first": "Turn the first character into the column counter (0), the normal-mode state and a key.",
+    "init_first": "Turn the first character into the remaining-key counter, the column counter (0), the live count (0), the normal-mode state and a key.",
+    "count_rem": "Move the remaining-raw-key counter past the queued keys, counting down once per key.",
     "tok": "Split the next key into 7 bit glyphs.",
     "mv": "Move the group of bits one cell to the left.",
     "dec": "Join the bits back into the key, now next to the state.",
     "normclass": "Read the key in normal mode and change the state.",
     "insclass": "Read the key in insert mode and change the state.",
+    "insgate": "At document capacity, cancel insert mode so the key is ignored.",
+    "incins": "Increment the live document glyph count after inserting a cell.",
     "delkey": "Mark the used key as dead.",
     "deldead": "Delete the dead key.",
     "inscell": "Turn the key into a text cell.",
@@ -262,7 +275,15 @@ DESCRIPTIONS = {
     "left1": "Move one cell from the left of the cursor to the right, and subtract 1 from the column.",
     "left2": "Move one cell from the left of the cursor to the right.",
     "xdel": "Delete the cell under the cursor.",
+    "xdec": "Decrement the live document glyph count after deleting a cell.",
     "xres": "Return to normal mode.",
+    "cntm1": "Move the live document count past a marked cell.",
+    "cntm2": "Move the live document count past a marked cell.",
+    "cntdcells": "Decrement the live document count for each deleted cell.",
+    "cntdnl": "Decrement the live document count for a deleted line break.",
+    "cntib": "Increment the live document count after inserting a line break.",
+    "cntnlleft": "Move the live document count past a line break.",
+    "crosscnt": "Move a line break across the live document count.",
     "cross1": "At a line break, set the column to the largest value. The true value is not known yet.",
     "cross2": "Move the state over the line break onto the previous line.",
     "resetcol": "At the start of the line, set the column counter to 0.",
@@ -285,6 +306,7 @@ DESCRIPTIONS = {
     "render_ovl_char": "Join the overlay with the character under it, to make an inverted character.",
     "render_ovl_blank": "Change an overlay with no character into a solid block.",
     "render_coltag": "Give each remaining cell its column number.",
+    "render_rem": "Turn the remaining-raw-key counter into status digits.",
 }
 
 
@@ -340,7 +362,7 @@ def key_frames(changes: list[tuple[str, list[str]]], history: str) -> str:
     last_by_step: dict[int, list[str]] = {}
     setup = None
     for name, glyphs in changes:
-        if name == "init_first":
+        if name in ("init_first", "count_rem"):
             setup = glyphs
         step = step_of(name)
         if step is not None:
@@ -355,7 +377,7 @@ def key_frames(changes: list[tuple[str, list[str]]], history: str) -> str:
     }
     rows = [
         '<div class="frame"><div class="frame-head"><span class="keycap">start</span>'
-        "<span>The first character becomes the column counter, the normal-mode state and a key. The other characters become keys.</span></div>"
+        "<span>The first character becomes the column counter, the live count, the normal-mode state and a key. The other characters become keys, and the remaining-key counter walks past them.</span></div>"
         f"{tape(setup)}</div>"
     ]
     previous = setup
@@ -371,49 +393,63 @@ def key_frames(changes: list[tuple[str, list[str]]], history: str) -> str:
     return '<div class="frames">' + "".join(rows) + "</div>"
 
 
-def lookups_chart() -> str:
-    # Lookups in each key step, from build_font.py: 32 fixed lookups, step + 5
-    # bit-move passes (none for the first key), and 2 × (step - 1) left-move
-    # passes.
-    steps = range(1, 33)
-    width, height = 720, 260
+def lookups_chart(feature_text: str) -> tuple[str, int, int]:
+    step_counts: dict[int, int] = {}
+    bit_counts: dict[int, int] = {}
+    left_counts: dict[int, int] = {}
+    names = rlig_feature_names(feature_text)
+    max_key = build_font.DEFAULT_HISTORY_KEYS
+    for name in names:
+        step = step_of(name)
+        if step is None or not 1 <= step <= max_key:
+            continue
+        step_counts[step] = step_counts.get(step, 0) + 1
+        if name.startswith("mv"):
+            bit_counts[step] = bit_counts.get(step, 0) + 1
+        elif name.startswith(("left1", "left2")):
+            left_counts[step] = left_counts.get(step, 0) + 1
+    steps = list(range(1, max_key + 1))
+    fixed = step_counts[1]
+    bit_moves = [bit_counts.get(step, 0) for step in steps]
+    left_moves = [left_counts.get(step, 0) for step in steps]
+    totals = [step_counts[step] for step in steps]
+    width, height = 900, 260
     left, bottom, top_margin = 44, 30, 14
     plot_height = height - bottom - top_margin
-    bar_width = (width - left - 10) / 32
-    maximum = 140
+    bar_width = (width - left - 10) / max_key
+    maximum = max(20, ((max(totals) + 34) // 35) * 35)
+    ticks = [maximum * index // 4 for index in range(5)]
     parts = []
-    for tick in (0, 35, 70, 105, 140):
+    for tick in ticks:
         vertical = top_margin + plot_height * (1 - tick / maximum)
         parts.append(f'<line x1="{left}" x2="{width - 6}" y1="{vertical:.1f}" y2="{vertical:.1f}" class="gridline"/>')
         parts.append(f'<text x="{left - 6}" y="{vertical + 4:.1f}" class="axis" text-anchor="end">{tick}</text>')
     for step in steps:
-        fixed = 32
-        bit_moves = 0 if step == 1 else step + 5
-        left_moves = 2 * (step - 1)
-        horizontal = left + (step - 1) * bar_width + 2
+        horizontal = left + (step - 1) * bar_width + 1
         base = top_margin + plot_height
         for value, class_name in (
             (fixed, "bar-fixed"),
-            (bit_moves, "bar-bits"),
-            (left_moves, "bar-left"),
+            (bit_moves[step - 1], "bar-bits"),
+            (left_moves[step - 1], "bar-left"),
         ):
             bar_height = plot_height * value / maximum
             base -= bar_height
             parts.append(
-                f'<rect x="{horizontal:.1f}" y="{base:.1f}" width="{bar_width - 4:.1f}" height="{bar_height:.1f}" class="{class_name}">'
-                f"<title>Key {step}: {fixed} fixed, {bit_moves} bit moves, {left_moves} left moves</title></rect>"
+                f'<rect x="{horizontal:.1f}" y="{base:.1f}" width="{bar_width - 2:.1f}" height="{bar_height:.1f}" class="{class_name}">'
+                f"<title>Key {step}: {fixed} fixed, {bit_moves[step - 1]} bit moves, {left_moves[step - 1]} left moves</title></rect>"
             )
-        if step in (1, 8, 16, 24, 32):
-            parts.append(
-                f'<text x="{horizontal + (bar_width - 4) / 2:.1f}" y="{height - 10}" class="axis" text-anchor="middle">{step}</text>'
-            )
+    x_ticks = sorted({1, max_key // 4, max_key // 2, 3 * max_key // 4, max_key})
+    for step in x_ticks:
+        horizontal = left + (step - 1) * bar_width + bar_width / 2 - 2
+        parts.append(
+            f'<text x="{horizontal:.1f}" y="{height - 10}" class="axis" text-anchor="middle">{step}</text>'
+        )
     return (
         f'<svg viewBox="0 0 {width} {height}" class="chart" role="img" '
-        'aria-label="Lookups in each key step, from 32 for key 1 to 131 for key 32">'
+        f'aria-label="Lookups in each key step, from {totals[0]} for key 1 to {totals[-1]} for key {max_key}">'
         + "".join(parts)
         + "</svg>"
-    )
-
+    ), fixed, max(totals)
 
 def line_chart(
     points: list[tuple[float, float]],
@@ -429,11 +465,13 @@ def line_chart(
     plot_width = width - left - right
     plot_height = height - bottom - top_margin
 
+    horizontal_max = build_font.DEFAULT_HISTORY_KEYS
+
     def to_coordinates(
         horizontal_value: float, vertical_value: float
     ) -> tuple[float, float]:
         return (
-            left + plot_width * (horizontal_value - 4) / 32,
+            left + plot_width * (horizontal_value - 4) / (horizontal_max - 4),
             top_margin + plot_height * (1 - vertical_value / maximum_vertical),
         )
 
@@ -442,7 +480,7 @@ def line_chart(
         _, vertical_pixel = to_coordinates(4, tick)
         parts.append(f'<line x1="{left}" x2="{width - right}" y1="{vertical_pixel:.1f}" y2="{vertical_pixel:.1f}" class="gridline"/>')
         parts.append(f'<text x="{left - 6}" y="{vertical_pixel + 4:.1f}" class="axis" text-anchor="end">{format_vertical_tick(tick)}</text>')
-    for tick in (4, 12, 20, 28, 36):
+    for tick in (4, horizontal_max // 4, horizontal_max // 2, 3 * horizontal_max // 4, horizontal_max):
         horizontal_pixel, _ = to_coordinates(tick, 0)
         parts.append(f'<text x="{horizontal_pixel:.1f}" y="{height - 8}" class="axis" text-anchor="middle">{tick}</text>')
     if limit is not None:
@@ -462,7 +500,7 @@ def line_chart(
         horizontal_pixel, vertical_pixel = to_coordinates(
             horizontal_value, vertical_value
         )
-        highlight = " dot-current" if horizontal_value == 32 else ""
+        highlight = " dot-current" if horizontal_value == build_font.DEFAULT_HISTORY_KEYS else ""
         parts.append(f'<circle cx="{horizontal_pixel:.1f}" cy="{vertical_pixel:.1f}" r="3.5" class="dot{highlight}"><title>N = {horizontal_value}: {format_vertical_tick(vertical_value)}</title></circle>')
     return f'<svg viewBox="0 0 {width} {height}" class="chart small" role="img" aria-label="{escape(label)}">' + "".join(parts) + "</svg>"
 
@@ -477,7 +515,7 @@ def grid_figure(final: list[tuple[str, int, int, int]]) -> str:
     origin_top = top_padding + 690 * unit
     status_top = origin_top + 3 * row_height  # Draw the status row closer, with a break.
     parts = []
-    columns = 13
+    columns = build_font.REMAINING_POSITION + len(str(build_font.DEFAULT_HISTORY_KEYS))
     for row in range(2):
         row_top = origin_top + row * row_height
         for column in range(4):
@@ -528,6 +566,8 @@ def legend() -> str:
         ("bit", "bit1", "Bit of a key in transit"),
         ("state", "st_n", "State: mode and cursor position"),
         ("col", "col1", "Cursor column counter"),
+        ("count", "cnt2", "Live document glyph count"),
+        ("remain", "rem122", "Remaining raw keystrokes"),
         ("cell", "c61", "Text cell"),
         ("nl", "nl", "Line break in the text"),
         ("marked", "m61", "Cell marked by a move"),
@@ -553,18 +593,31 @@ def main() -> None:
     delete_changes, _ = trace_history("iab\\hx", font, lookup_names)
     move_changes, move_final = trace_history("iab|cd\\k", font, lookup_names)
 
-    bit_frames = frames_table(delete_changes, names=["tok6", "mv6_0", "mv6_1", "dec6", "normclass6", "delkey6", "deldead6", "xdel6", "xres6"])
+    bit_frames = frames_table(delete_changes, names=["tok6", "mv6_0", "mv6_1", "dec6", "normclass6", "delkey6", "deldead6", "xdel6", "xdec6", "xres6"])
     move_frames = frames_table(
         move_changes,
-        names=["dec8", "normclass8", "left1_8_0", "cross18", "cross28", "left2_8_0", "left2_8_1", "resetcol8", "jkconv8", "rmove28", "catch28", "j2clean8"],
+        names=["dec8", "normclass8", "left1_8_0", "cross18", "crosscnt8", "cross28", "left2_8_0", "left2_8_1", "resetcol8", "jkconv8", "rmove28", "cntm28", "catch28", "j2clean8"],
     )
     render_frames = frames_table(move_changes, predicate=lambda name: name.startswith("render"))
     delete_all_frames = frames_table(delete_changes)
     delete_key_frames = key_frames(delete_changes, "iab\\hx")
 
-    size_chart = line_chart([(key_limit, size / 1e6) for key_limit, size, *_ in SIZES], 2.4, [0, 0.6, 1.2, 1.8, 2.4], lambda value: f"{value:.1f} MB", "Font size against key limit")
+    size_chart = line_chart([(key_limit, size / 1e6) for key_limit, size, *_ in SIZES], 2.8, [0, 0.7, 1.4, 2.1, 2.8], lambda value: f"{value:.1f} MB", "Font size against key limit")
     glyph_chart = line_chart([(key_limit, glyph_count) for key_limit, _, glyph_count, *_ in SIZES], 70000, [0, 20000, 40000, 60000], lambda value: f"{value / 1000:.0f}k", "Glyph count against key limit", limit=65535, limit_label="65,535 glyph limit")
-    time_chart = line_chart([(key_limit, seconds) for key_limit, *_, seconds in SIZES], 24, [0, 8, 16, 24], lambda value: f"{value:.0f} s", "Build time against key limit")
+    time_chart = line_chart([(key_limit, seconds) for key_limit, *_, seconds in SIZES], 120, [0, 30, 60, 90, 120], lambda value: f"{value:.0f} s", "Build time against key limit")
+
+    font_table = TTFont(str(FONT_PATH))
+    glyph_count = len(font_table.getGlyphOrder())
+    gsub_table = font_table["GSUB"].table
+    rlig_feature = next(
+        feature_record.Feature
+        for feature_record in gsub_table.FeatureList.FeatureRecord
+        if feature_record.FeatureTag == "rlig"
+    )
+    rlig_lookup_count = len(rlig_feature.LookupListIndex)
+    nested_lookup_count = min(rlig_feature.LookupListIndex)
+    subtable_count = sum(len(lookup.SubTable) for lookup in gsub_table.LookupList.Lookup)
+    lookups_svg, stage_fixed, stage_max = lookups_chart(feature_text)
 
     template = (EXPLAINER_DIRECTORY / "template.html").read_text()
     page = (
@@ -575,7 +628,7 @@ def main() -> None:
         .replace("{{K_FRAMES}}", move_frames)
         .replace("{{RENDER_FRAMES}}", render_frames)
         .replace("{{ALL_FRAMES}}", delete_all_frames)
-        .replace("{{LOOKUPS_CHART}}", lookups_chart())
+        .replace("{{LOOKUPS_CHART}}", lookups_svg)
         .replace("{{SIZE_CHART}}", size_chart)
         .replace("{{GLYPH_CHART}}", glyph_chart)
         .replace("{{TIME_CHART}}", time_chart)
@@ -583,8 +636,19 @@ def main() -> None:
         .replace("{{SCREEN_X}}", screen("iab\\hx", "mini"))
         .replace("{{SCREEN_K}}", screen("iab|cd\\k", "mini"))
         .replace("{{CHANGE_COUNT_X}}", str(len(delete_changes)))
+        .replace("{{MAX_KEYS}}", str(build_font.DEFAULT_HISTORY_KEYS))
+        .replace("{{LIVE_CAPACITY}}", str(build_font.DOC_CAPACITY))
+        .replace("{{GLYPH_COUNT}}", f"{glyph_count:,}")
+        .replace("{{RLIG_LOOKUPS}}", f"{rlig_lookup_count:,}")
+        .replace("{{NESTED_LOOKUPS}}", f"{nested_lookup_count:,}")
+        .replace("{{SUBTABLES}}", f"{subtable_count:,}")
+        .replace("{{STAGE_FIXED}}", str(stage_fixed))
+        .replace("{{STAGE_MAX}}", str(stage_max))
+        .replace("{{LAYOUT_REMAINING}}", str(build_font.DEFAULT_HISTORY_KEYS - 6))
         .replace("{{CHIP_STATE}}", chip("st_n"))
         .replace("{{CHIP_COL}}", chip("col1"))
+        .replace("{{CHIP_CNT}}", chip("cnt2"))
+        .replace("{{CHIP_REM}}", chip("rem122"))
         .replace("{{CHIP_CELL}}", chip("c61"))
         .replace("{{CHIP_KEY}}", chip("k78"))
         .replace("{{CHIP_BASE}}", chip("base0"))

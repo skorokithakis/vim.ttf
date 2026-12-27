@@ -173,6 +173,8 @@
   .g-marked { background: #fff; border: 1px dashed #8a909c; color: var(--ink); }
   .g-nl { background: #eef0f3; border-color: #c9ced6; color: var(--muted); }
   .g-col { background: #e4edfb; border-color: #8fb0e3; color: #1c4c97; }
+  .g-count { background: #eef7e8; border-color: #9dc88b; color: #2d5e1d; }
+  .g-remain { background: #f3e8fb; border-color: #c29ade; color: #5d2b87; }
   .g-state { background: #e1f2e6; border-color: #7fc395; color: #15592b; }
   .g-key { background: #fcefd9; border-color: #e0b26a; color: #74460a; }
   .g-bit { background: #def2f1; border-color: #7cc0bd; color: #175f5c; min-width: 22px; }
@@ -276,6 +278,8 @@
     .with-screen .side { position: static; }
     .pipeline { flex-direction: column; }
     .arrow { transform: rotate(90deg); height: 22px; }
+    #rawmode:checked ~ .demo .live { width: 100%; max-width: 100%; }
+    #rawmode:checked ~ .demo .live .screen { width: 100%; max-width: 100%; }
   }
 </style>
 </head>
@@ -294,18 +298,20 @@
 <label for="rawmode" class="toggle-label">Show the raw text</label>
 
 <div class="demo">
-  <div class="screen-wrap live"><div id="editor" class="screen" contenteditable="true" spellcheck="false" autocapitalize="off" aria-label="Raw Vim key history">ihello world|second line\</div></div>
+  <div class="screen-wrap live"><div id="editor" class="screen" contenteditable="true" spellcheck="false" autocapitalize="off" aria-label="Raw Vim key history">iabc|def|ghi\k0l</div></div>
   <div class="demo-notes">
     <p>This box holds one line of ordinary text. The Vim font shows it as an editor screen. Click in the box and type at the end.</p>
     <ul>
       <li><code>i</code> and <code>a</code> start insert mode.</li>
       <li>Enter types <code>|</code> to start a new line. Esc types <code>\</code> to leave insert mode.</li>
       <li><code>h</code> <code>j</code> <code>k</code> <code>l</code> <code>0</code> <code>$</code> move the cursor. <code>x</code> and <code>dd</code> delete.</li>
-      <li>Backspace removes the last key. This is undo.</li>
-      <li>The font reads at most 32 keys. To start again, press Ctrl+A and then Backspace.</li>
+      <li>Backspace removes the last key. This is undo and raises the remaining-key count.</li>
+      <li>The font reads at most {{MAX_KEYS}} keys; the status row shows how many raw keys remain, reaching <code>0</code> at {{MAX_KEYS}}. The live document holds at most {{LIVE_CAPACITY}} cells and line breaks; further insertions are ignored until editing or deletion frees space.</li>
+      <li>To start again, press Ctrl+A and then Backspace.</li>
     </ul>
     <p>Try these histories:</p>
     <ul class="examples">
+      <li><code>iabc|def|ghi\k0l</code> gives three short lines with the cursor on the middle line at row 2, column 2.</li>
       <li><code>iabc|def\kiX\</code> gives <code>abXc</code> on line 1.</li>
       <li><code>iabc\hx</code> gives <code>ac</code>.</li>
       <li><code>ione|two|three\kdd</code> deletes line 2.</li>
@@ -323,7 +329,7 @@
     <dt>Character</dt>
     <dd>A unit of text, for example the letter <code>a</code>. Each character has a number, its codepoint. The codepoint of <code>a</code> is <code>0x61</code>.</dd>
     <dt>Glyph</dt>
-    <dd>One item in a font. It has an internal name, and usually a shape. A glyph is not the same as a character. This font has about 37,000 glyphs, and most of them have no shape. They exist only to hold data.</dd>
+    <dd>One item in a font. It has an internal name, and usually a shape. A glyph is not the same as a character. This font has about {{GLYPH_COUNT}} glyphs, and most of them have no shape. They exist only to hold data.</dd>
     <dt>Shaping</dt>
     <dd>The step that converts a string of characters into a list of glyphs with positions. The shaper does this. HarfBuzz is the shaper in Chrome, Firefox and Android.</dd>
     <dt>GSUB</dt>
@@ -352,7 +358,11 @@
     <dt>State {{CHIP_STATE}}</dt>
     <dd>The current mode, for example normal or insert. Its position in the list is also the cursor position. In normal mode, the cursor is on the first cell to its right.</dd>
     <dt>Cursor column {{CHIP_COL}}</dt>
-    <dd>A glyph that holds the cursor's column number, from 0. It is always directly to the left of the state. A font cannot count, so there is one glyph for each possible column.</dd>
+    <dd>A glyph that holds the cursor's column number, from 0. It is always directly to the left of the live count. A font cannot count, so there is one glyph for each possible column.</dd>
+    <dt>Live count {{CHIP_CNT}}</dt>
+    <dd>The number of text cells and line breaks currently in the document, from 0 to {{LIVE_CAPACITY}}. It sits between the cursor column and the state, so insertions can be ignored at capacity.</dd>
+    <dt>Remaining keys {{CHIP_REM}}</dt>
+    <dd>The number of raw history slots left before the limit, from {{MAX_KEYS}} down to 0. It walks past the queued keys during initialization and is shown on the status row.</dd>
     <dt>Row base {{CHIP_BASE}}</dt>
     <dd>An invisible glyph at the start of each screen row. The characters of that row attach to it.</dd>
     <dt>View glyph {{CHIP_VIEW}}</dt>
@@ -369,28 +379,29 @@
   <div class="arrow">→</div>
   <div class="stage"><span class="table-name">cmap</span><h4>Glyphs</h4><p>Each character becomes its normal glyph.</p></div>
   <div class="arrow">→</div>
-  <div class="stage gsub"><span class="table-name">GSUB</span><h4>Replay the keys</h4><p>32 blocks of lookups, one block for each key.</p></div>
+  <div class="stage gsub"><span class="table-name">GSUB</span><h4>Replay the keys</h4><p>{{MAX_KEYS}} blocks of lookups, one block for each key.</p></div>
   <div class="arrow">→</div>
   <div class="stage gsub"><span class="table-name">GSUB</span><h4>Build the view</h4><p>Change the text into rows, a cursor and a status line.</p></div>
   <div class="arrow">→</div>
   <div class="stage gpos"><span class="table-name">GPOS</span><h4>Place on a grid</h4><p>Put each glyph at its row and column.</p></div>
 </div>
-<p class="muted">The font's <code>rlig</code> feature has 2,839 lookups, and the shaper runs all of them for each history, also for a short one. These lookups also call about 2,350 smaller lookups, but only when one of their rules matches.</p>
+<p class="muted">The font's <code>rlig</code> feature has {{RLIG_LOOKUPS}} lookups, and the shaper runs all of them for each history, also for a short one. These lookups also call {{NESTED_LOOKUPS}} smaller lookups, but only when one of their rules matches.</p>
 
 <h2>The glyph list is the memory</h2>
 <p>A font has no variables. The editor state must therefore be in the glyph list itself. While the font processes keys, the list always has this shape:</p>
 
 <figure class="layout-figure">
   <div class="tape">{{LAYOUT_TAPE}}</div>
-  <figcaption>The list after <code>iab\</code>, with the keys <code>h</code> and <code>x</code> still waiting. The text is <code>ab</code>. The cursor is in column 1, on <code>b</code>, in normal mode.</figcaption>
+  <figcaption>The list after <code>iab\</code>, with the keys <code>h</code> and <code>x</code> still waiting and the remaining-key counter at {{LAYOUT_REMAINING}}. The text is <code>ab</code>. The cursor is in column 1, on <code>b</code>, in normal mode.</figcaption>
 </figure>
 
 <p>From left to right:</p>
 <ul>
   <li>The cells before the cursor.</li>
-  <li>The column counter and the state. Together they are the cursor.</li>
+  <li>The column counter, the live count and the state. Together they are the cursor.</li>
   <li>The cells after the cursor. Line breaks are cells of type <code>nl</code>.</li>
   <li>The keys that wait, in the order that you typed them.</li>
+  <li>The remaining-key counter, after the waiting keys.</li>
 </ul>
 <p>Each glyph on this page shows a readable label above its real glyph name. These are the glyph types:</p>
 {{LEGEND}}
@@ -415,7 +426,7 @@
 
 <details>
   <summary>Show all {{CHANGE_COUNT_X}} lookups that changed the list</summary>
-  <p class="muted">Most of the 2,839 <code>rlig</code> lookups find nothing to change. This list shows only the lookups that changed something. The name on the left is the lookup's name in <code>build_font.py</code>. In most names, the number at the end is the key step, so <code>dec6</code> belongs to key 6. Some names have a second number for the pass: <code>mv6_0</code> is key 6, pass 0. The <code>init</code> and <code>render</code> lookups belong to no key step.</p>
+  <p class="muted">Most of the {{RLIG_LOOKUPS}} <code>rlig</code> lookups find nothing to change. This list shows only the lookups that changed something. The name on the left is the lookup's name in <code>build_font.py</code>. In most names, the number at the end is the key step, so <code>dec6</code> belongs to key 6. Some names have a second number for the pass: <code>mv6_0</code> is key 6, pass 0. The <code>init</code> and <code>render</code> lookups belong to no key step.</p>
   {{ALL_FRAMES}}
 </details>
 
@@ -427,7 +438,7 @@
 
 <h2>Why left is slow and right is fast</h2>
 <p>The shaper always scans from left to right. A rule that moves a glyph to the right puts the glyph in front of the scan, so the same rule can apply to it again in the same pass. One pass can therefore move a glyph along a full line.</p>
-<p>A rule that moves a glyph to the left puts it behind the scan. Each pass can move it only one place. The font must therefore repeat the left-move lookup once for each cell that the text can contain at that key. The bits move left, so they have the same problem.</p>
+<p>A rule that moves a glyph to the left puts it behind the scan. Each pass can move it only one place. The font must therefore repeat the left-move lookup once for each cell that the live document can contain, up to {{LIVE_CAPACITY}}. The bits move left, so they have the same problem.</p>
 <p>This example moves the cursor up with <code>k</code>, in the history <code>iab|cd\k</code>. The cursor starts on <code>d</code> in row 2, column 1. The state first moves left to the start of the line above. It then moves right to column 1, onto <code>b</code>.</p>
 
 <div class="with-screen">
@@ -454,12 +465,12 @@
 </figure>
 
 <h2>Why there is a key limit</h2>
-<p>A font cannot loop. <code>build_font.py</code> therefore writes the block of lookups for one key 32 times. A later key can meet a longer text, so its block needs more passes for the bits and for left moves.</p>
+<p>A font cannot loop. <code>build_font.py</code> therefore writes the block of lookups for one key {{MAX_KEYS}} times. A later key can meet a longer text, so its block needs more passes for the bits and for left moves, capped by the live document capacity of {{LIVE_CAPACITY}}.</p>
 
 <figure>
   {{LOOKUPS_CHART}}
-  <div class="chart-key"><span class="k-fixed">32 fixed lookups</span><span class="k-bits">Bit moves (key number + 5)</span><span class="k-left">Left moves (2 × (key number − 1))</span></div>
-  <figcaption>Lookups in each key block, for the default limit of 32 keys. The first key needs no bit moves, because the text is empty. The last key needs 131 lookups.</figcaption>
+  <div class="chart-key"><span class="k-fixed">{{STAGE_FIXED}} fixed lookups</span><span class="k-bits">Bit moves (up to {{LIVE_CAPACITY}})</span><span class="k-left">Left moves (2 × bit moves)</span></div>
+  <figcaption>Lookups in each key block, for the default limit of {{MAX_KEYS}} keys. The first two keys need no bit moves, because the text is empty. The last key needs {{STAGE_MAX}} lookups.</figcaption>
 </figure>
 
 <p>The limit is set with <code>--max-keys</code>. These are measurements from builds with different limits:</p>
@@ -468,14 +479,14 @@
   <figure><h4>Glyph count</h4>{{GLYPH_CHART}}</figure>
   <figure><h4>Build time</h4>{{TIME_CHART}}</figure>
 </div>
-<p class="muted">The horizontal axis is the key limit. The green dot is the default, 32. A font can contain at most 65,535 glyphs. The README says that the view layout supports at most 36 keys.</p>
+<p class="muted">The horizontal axis is the key limit. The green dot is the default, {{MAX_KEYS}}. A font can contain at most 65,535 glyphs. The {{MAX_KEYS}}-key font uses {{SUBTABLES}} of the 16,384 GSUB subtables HarfBuzz accepts, so {{MAX_KEYS}} is the largest reliable key limit.</p>
 
 <h2>Limits</h2>
 <table class="facts">
   <tr><th>Input</th><td>One line of printable ASCII, from <code>0x20</code> to <code>0x7E</code>. <code>|</code> is Enter and <code>\</code> is Escape, because the font sees only printable characters. In the demo box, the Enter and Esc keys type them for you. You cannot type a literal <code>|</code>.</td></tr>
-  <tr><th>Length</th><td>32 keys. The font ignores the keys after that.</td></tr>
+  <tr><th>Length</th><td>{{MAX_KEYS}} keys. The status row counts remaining raw keys down to <code>0</code>. The live document holds up to {{LIVE_CAPACITY}} cells and line breaks; further insertions are ignored until editing or deletion frees space.</td></tr>
   <tr><th>Screen</th><td>33 columns, 32 rows of text and 1 status row.</td></tr>
-  <tr><th>Speed</th><td>HarfBuzz shapes a short history in about 0.3 ms, and a history of 32 keys in about 2.3 ms.</td></tr>
+  <tr><th>Speed</th><td>HarfBuzz shapes a short history in about 2.6 ms, a history of 32 keys in about 13 ms, and a history of 128 keys in about 17–19 ms.</td></tr>
   <tr><th>Shaper</th><td>The design depends on the lookup order and on the left-to-right scan. The tests check only HarfBuzz. Other shapers can give different results.</td></tr>
   <tr><th>Empty text</th><td>An empty history gives no glyphs, so the screen is empty until you type a key.</td></tr>
 </table>

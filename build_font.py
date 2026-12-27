@@ -17,13 +17,18 @@ BACKSLASH = 0x5C
 PIPE = 0x7C
 INSERTABLE = [cp for cp in PRINTABLE if cp not in (BACKSLASH, PIPE)]
 BITS = 7
-DEFAULT_MAX_KEYS = 32
+VIEW_BOUND = 32
+DOC_CAPACITY = 31
+MAX_HISTORY_KEYS = 128
+DEFAULT_HISTORY_KEYS = MAX_HISTORY_KEYS
+DEFAULT_MAX_KEYS = DEFAULT_HISTORY_KEYS
 FIXED_TIMESTAMP = 1735689600
 CELL_ADVANCE = 500
 LINE_HEIGHT = 900
 OUTLINE_SCALE = CELL_ADVANCE / 1233.0
 STATUS_ROW_OFFSET = 1
-STATUS_POSITIONS = [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11]
+STATUS_BASE_POSITIONS = [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11]
+REMAINING_POSITION = 13
 OUTLINES_PATH = Path(__file__).resolve().parent / "outlines.json"
 _OUTLINES = json.loads(OUTLINES_PATH.read_text())
 DEJAVU_COPYRIGHT = (
@@ -132,20 +137,29 @@ def j2t(t): return f"j2st{t}"
 def kt(t): return f"kst{t}"
 def k2t(t): return f"k2st{t}"
 def col(c): return f"col{c}"
+def cnt(n): return f"cnt{n}"
+def rem(n): return f"rem{n}"
 
-def build(N: int, out_path: Path, write_fea: Path | None = None):
-    # The editor state is encoded in glyph order: buffer cells and newlines on
-    # both sides of a cursor composite (column counter + state glyph), with
-    # unprocessed history keys queued after the buffer. Token bits cross buffer
-    # cells and newlines to reach the cursor, and horizontal scans use marked
-    # cells so a single lookup can cascade across a whole line. Left moves
-    # cannot cascade because HarfBuzz scans left to right, so each stage
-    # unrolls enough single-cell left steps for the maximum possible buffer.
+def build(history_keys: int, out_path: Path, write_fea: Path | None = None):
+    # The view geometry is fixed at 32 text rows and 33 columns. Raw history is
+    # independent of that: each stage processes one history key, document
+    # edits stay within DOC_CAPACITY live glyphs (cells plus line breaks), and
+    # token transport is capped by the live-document bound rather than history
+    # length. The cursor composite carries a live-glyph count between the
+    # column counter and state glyph so insertions can be gated at capacity.
+    N = VIEW_BOUND
+    if not 1 <= history_keys <= MAX_HISTORY_KEYS:
+        raise ValueError(f'history_keys must be between 1 and {MAX_HISTORY_KEYS}')
     standard = [uni(cp) for cp in PRINTABLE] + ['u0a']
     keys = [key(cp) for cp in PRINTABLE]
     cells = [cell(cp) for cp in PRINTABLE]
     mcells = [mcell(cp) for cp in PRINTABLE]
     dcells = [dcell(cp) for cp in PRINTABLE]
+    cnts = [cnt(n) for n in range(DOC_CAPACITY + 1)]
+    rems = [rem(n) for n in range(history_keys + 1)]
+    remaining_width = len(str(history_keys))
+    count_positions = list(range(REMAINING_POSITION, REMAINING_POSITION + remaining_width))
+    status_positions = STATUS_BASE_POSITIONS + count_positions
     cols = [col(c) for c in range(N + 1)]
     simple_states = [ST_N, ST_I, ST_A, ST_HL, ST_L, ST_LOK, ST_LD, ST_X, ST_XS, ST_DD, ST_DDD,
                      ST_DEL, ST_DEL2, ST_LAST, ST_LAST2, ST_D, ST_Z, ST_IC, ST_IB]
@@ -171,6 +185,15 @@ def build(N: int, out_path: Path, write_fea: Path | None = None):
     def cnlp(c): return f"CNL_{c}"
     def jnlp(t): return f"JNL_{t}"
     def nlkp(t): return f"NLK_{t}"
+    def ctlp(cp, n): return f"CTL_{hx(cp)}_{n}"
+    def cntmp(n, cp): return f"CNTM_{n}_{hx(cp)}"
+    def cndp(n, cp): return f"CND_{n}_{hx(cp)}"
+    def cndnlp(n): return f"CNDNL_{n}"
+    def cnlp2(n): return f"CNNLL_{n}"
+    def nlcnp(n): return f"NLCNR_{n}"
+    def nlcndp(n): return f"NLCND_{n}"
+    def remkp(cp, n): return f"RP_{hx(cp)}_{n}"
+    def remnp(tag): return f"RPN_{tag}_{hx(ord(tag))}"
     misc_pairs = ['P_IBNL', 'P_DELNL', 'P_NLC', 'P_NLL']
     nl_mv_pairs = ['MVNL_0', 'MVNL_1']
 
@@ -201,7 +224,7 @@ def build(N: int, out_path: Path, write_fea: Path | None = None):
     for word in ('NORMAL', 'INSERT'):
         for pos, ch in enumerate(word):
             status_names.add(status_g(ord(ch), pos))
-    for pos in (7, 8, 10, 11):
+    for pos in (7, 8, 10, 11) + tuple(count_positions):
         for digit in range(10):
             status_names.add(status_g(ord('0') + digit, pos))
     status_names.add(status_g(ord(':'), 9))
@@ -230,12 +253,21 @@ def build(N: int, out_path: Path, write_fea: Path | None = None):
     pair_glyphs += [rk2p(t, cp) for t in range(1, N + 1) for cp in PRINTABLE]
     pair_glyphs += [cmp(c, cp) for c in range(N) for cp in PRINTABLE]
     pair_glyphs += [cnlp(c) for c in range(N + 1)]
+    pair_glyphs += [ctlp(cp, n) for cp in PRINTABLE for n in range(DOC_CAPACITY + 1)]
+    pair_glyphs += [cntmp(n, cp) for n in range(DOC_CAPACITY + 1) for cp in PRINTABLE]
+    pair_glyphs += [cndp(n, cp) for n in range(1, DOC_CAPACITY + 1) for cp in PRINTABLE]
+    pair_glyphs += [cndnlp(n) for n in range(1, DOC_CAPACITY + 1)]
+    pair_glyphs += [cnlp2(n) for n in range(DOC_CAPACITY + 1)]
+    pair_glyphs += [nlcnp(n) for n in range(DOC_CAPACITY + 1)]
+    pair_glyphs += [nlcndp(n) for n in range(1, DOC_CAPACITY + 1)]
     pair_glyphs += [jnlp(t) for t in range(N + 1)]
     pair_glyphs += [nlkp(t) for t in range(N + 1)]
+    pair_glyphs += [remkp(cp, n) for cp in PRINTABLE for n in range(1, history_keys + 1)]
+    pair_glyphs += [remnp(tag) for tag in ('c', 'n', 's')]
     pair_glyphs += misc_pairs + nl_mv_pairs
     pair_glyphs += view_pair_glyphs
 
-    glyphs = ['.notdef'] + standard + keys + cells + mcells + dcells + ['nl', 'dnl', 'deadkey', 'bit0', 'bit1'] + cols + states + pair_glyphs + view_bases + view_vm + view_vcur + view_vblock + view_cp + view_rc + view_ovl + view_status + view_internal
+    glyphs = ['.notdef'] + standard + keys + cells + mcells + dcells + ['nl', 'dnl', 'deadkey', 'bit0', 'bit1'] + cols + cnts + rems + states + pair_glyphs + view_bases + view_vm + view_vcur + view_vblock + view_cp + view_rc + view_ovl + view_status + view_internal
     assert len(glyphs) == len(set(glyphs))
     assert len(glyphs) < 65535, len(glyphs)
 
@@ -281,12 +313,21 @@ def build(N: int, out_path: Path, write_fea: Path | None = None):
     cls('DCELL', dcells)
     cls('BIT', ['bit0', 'bit1'])
     cls('COL', cols)
+    cls('CNT', cnts)
+    cls('CNT_BELOW', [cnt(n) for n in range(DOC_CAPACITY)])
+    cls('CNT_POS', [cnt(n) for n in range(1, DOC_CAPACITY + 1)])
+    cls('REM_ALL', rems)
+    cls('AFTER_REM', [col(0), cnt(0), ST_N] + keys)
     cls('NL', ['nl'])
     cls('KEY_NON_D', [key(cp) for cp in PRINTABLE if cp != ord('d')])
     cls('INSERT_KEY', [key(cp) for cp in INSERTABLE])
     cls('STATE_ALL', states)
     cls('BOUND', states + cells + ['nl'])
+    cls('GATE_STATES', [ST_IC, ST_IB])
+    cls('RMOVE1_STATES', [ST_LOK, ST_A, ST_D, ST_IC, ST_DEL] + js)
+    cls('JK2_POS', [j2t(t) for t in range(1, N + 1)] + [k2t(t) for t in range(1, N + 1)])
     cls('LEFT_STATES', left_state_glyphs)
+    cls('LEFT_TRIGGER', cols + cnts + left_state_glyphs)
     cls('RESET_STATES', js + ks + [ST_LAST2])
     cls('K_STATES', ks)
     cls('J_STATES', js)
@@ -308,7 +349,7 @@ def build(N: int, out_path: Path, write_fea: Path | None = None):
 
     # nested base
     add_lookup('to_key', [f'sub {uni(cp)} by {key(cp)};' for cp in PRINTABLE])
-    add_lookup('to_init', [f'sub {uni(cp)} by {col(0)} {ST_N} {key(cp)};' for cp in PRINTABLE])
+    add_lookup('to_init', [f'sub {uni(cp)} by {rem(history_keys)} {col(0)} {cnt(0)} {ST_N} {key(cp)};' for cp in PRINTABLE])
     add_lookup('key_to_bits', [f"sub {key(cp)} by {' '.join('bit%d' % b for b in bits_of(cp))};" for cp in PRINTABLE])
     add_lookup('bits_to_key', [f"sub {' '.join('bit%d' % b for b in bits_of(cp))} by {key(cp)};" for cp in PRINTABLE])
     add_lookup('mv_lig', [f'sub {cell(cp)} bit{b} by {mvp(cp, b)};' for cp in PRINTABLE for b in (0, 1)] + ['sub nl bit0 by MVNL_0;', 'sub nl bit1 by MVNL_1;'])
@@ -357,8 +398,8 @@ def build(N: int, out_path: Path, write_fea: Path | None = None):
     add_lookup('nll_lig', ['sub nl st_last by P_NLL;'])
     add_lookup('nll_exp', ['sub P_NLL by st_last2 dnl;'])
     add_lookup('key_to_cell', [f'sub {key(cp)} by {cell(cp)};' for cp in PRINTABLE])
-    add_lookup('pipe_to_nl', [f'sub {key(PIPE)} by nl;'])
     add_lookup('key_to_dead', [f'sub {key(cp)} by deadkey;' for cp in PRINTABLE])
+    add_lookup('pipe_to_nl', [f'sub {key(PIPE)} by nl;'])
     add_lookup('delete_dcell', [f'sub {dcell(cp)} by NULL;' for cp in PRINTABLE])
     add_lookup('cell_to_uni', [f'sub {cell(cp)} by {uni(cp)};' for cp in PRINTABLE])
     add_lookup('nl_to_out', ['sub nl by u0a;'])
@@ -390,7 +431,38 @@ def build(N: int, out_path: Path, write_fea: Path | None = None):
     add_lookup('del_to_last', [f'sub {ST_DEL} by {ST_LAST};'])
     add_lookup('jk_to2', [f'sub {jt(t)} by {j2t(t)};' for t in range(N + 1)] + [f'sub {kt(t)} by {k2t(t)};' for t in range(N + 1)])
     add_lookup('j2k2_to_n', [f'sub {j2t(t)} by {ST_N};' for t in range(N + 1)] + [f'sub {k2t(t)} by {ST_N};' for t in range(N + 1)])
+    for c in range(N + 1):
+        add_lookup(f'to_j{c}', [f'sub {ST_N} by {jt(c)};'])
+        add_lookup(f'to_k{c}', [f'sub {ST_N} by {kt(c)};'])
     add_lookup('xdel_lig', [f'sub {ST_X} {cell(cp)} by {ST_XS};' for cp in PRINTABLE])
+    add_lookup('ctl_lig', [f'sub {cell(cp)} {cnt(n)} by {ctlp(cp, n)};' for cp in PRINTABLE for n in range(DOC_CAPACITY + 1)])
+    add_lookup('ctl_exp', [f'sub {ctlp(cp, n)} by {cnt(n)} {cell(cp)};' for cp in PRINTABLE for n in range(DOC_CAPACITY + 1)])
+    add_lookup('cntm_lig', [f'sub {cnt(n)} {mcell(cp)} by {cntmp(n, cp)};' for n in range(DOC_CAPACITY + 1) for cp in PRINTABLE])
+    add_lookup('cntm_exp', [f'sub {cntmp(n, cp)} by {mcell(cp)} {cnt(n)};' for n in range(DOC_CAPACITY + 1) for cp in PRINTABLE])
+    add_lookup('cnd_lig', [f'sub {cnt(n)} {dcell(cp)} by {cndp(n, cp)};' for n in range(1, DOC_CAPACITY + 1) for cp in PRINTABLE])
+    add_lookup('cnd_exp', [f'sub {cndp(n, cp)} by {dcell(cp)} {cnt(n - 1)};' for n in range(1, DOC_CAPACITY + 1) for cp in PRINTABLE])
+    add_lookup('cndnl_lig', [f'sub {cnt(n)} dnl by {cndnlp(n)};' for n in range(1, DOC_CAPACITY + 1)])
+    add_lookup('cndnl_exp', [f'sub {cndnlp(n)} by dnl {cnt(n - 1)};' for n in range(1, DOC_CAPACITY + 1)])
+    add_lookup('cnl_left_lig', [f'sub {cnt(n)} nl by {cnlp2(n)};' for n in range(DOC_CAPACITY + 1)])
+    add_lookup('cnl_left_exp', [f'sub {cnlp2(n)} by nl {cnt(n)};' for n in range(DOC_CAPACITY + 1)])
+    add_lookup('nlcn_lig', [f'sub nl {cnt(n)} by {nlcnp(n)};' for n in range(DOC_CAPACITY + 1)])
+    add_lookup('nlcn_exp', [f'sub {nlcnp(n)} by {cnt(n)} nl;' for n in range(DOC_CAPACITY + 1)])
+    add_lookup('nlcnd_lig', [f'sub nl {cnt(n)} by {nlcndp(n)};' for n in range(1, DOC_CAPACITY + 1)])
+    add_lookup('nlcnd_exp', [f'sub {nlcndp(n)} by {cnt(n - 1)} nl;' for n in range(1, DOC_CAPACITY + 1)])
+    add_lookup('cnt_inc', [f'sub {cnt(n)} by {cnt(n + 1)};' for n in range(DOC_CAPACITY)])
+    add_lookup('cnt_dec', [f'sub {cnt(n)} by {cnt(n - 1)};' for n in range(1, DOC_CAPACITY + 1)])
+    # The remaining-raw-key counter starts at history_keys before the cursor
+    # composite and walks right across the queued keys once at initialization,
+    # decrementing for each key. Pair glyphs keep the key identity while moving.
+    rem_other_pairs = [(remnp('c'), col(0), 'c'), (remnp('n'), cnt(0), 'n'), (remnp('s'), ST_N, 's')]
+    add_lookup('rem_move_lig',
+        [f'sub {rem(n)} {key(cp)} by {remkp(cp, n)};' for n in range(1, history_keys + 1) for cp in PRINTABLE]
+        + [f'sub {rem(history_keys)} {glyph} by {pair};' for pair, glyph, _ in rem_other_pairs]
+    )
+    add_lookup('rem_move_exp',
+        [f'sub {remkp(cp, n)} by {key(cp)} {rem(n - 1)};' for n in range(1, history_keys + 1) for cp in PRINTABLE]
+        + [f'sub {pair} by {glyph} {rem(history_keys)};' for pair, glyph, _ in rem_other_pairs]
+    )
 
     # view rendering helpers
     add_lookup('walk_left_lig', [f'sub {cell(cp)} walker by {wl_p(cp)};' for cp in PRINTABLE] + ['sub nl walker by WLNL;'])
@@ -406,6 +478,59 @@ def build(N: int, out_path: Path, write_fea: Path | None = None):
     for c in range(VC):
         add_lookup(f'cell_to_vm{c}', [f'sub {cell(cp)} by {vm_g(cp, c)};' for cp in PRINTABLE])
 
+    # Top-level lookups must each contribute exactly one subtable: HarfBuzz
+    # rejects a GSUB table once its lookups hold 16384 subtables in total.
+    # Shared action lookups keep the repeated contexts out of every stage's
+    # top-level lookup while still running the same chains of nested lookups.
+    left_step_rules = [
+        "sub @CELL' lookup cl_l_lig lookup cl_l_exp @COL @CNT @LEFT_STATES;",
+        "sub @CELL' lookup ctl_lig lookup ctl_exp @CNT @LEFT_STATES;",
+        "sub @CELL' lookup sl_l_lig lookup sl_l_exp @LEFT_STATES;",
+    ]
+    add_lookup('left_action', left_step_rules)
+    add_lookup('pending_action', [
+        "sub st_dd' lookup to_ddd k64;",
+        "sub st_dd' lookup dd_to_n @KEY_NON_D;",
+    ])
+    add_lookup('insclass_action', [
+        "sub st_i' lookup to_hl k5c;",
+        "sub st_i' lookup to_ib k7c;",
+        "sub st_i' lookup to_ic @INSERT_KEY;",
+    ])
+    add_lookup('insgate_action', [
+        f"sub {cnt(DOC_CAPACITY)} st_ic' lookup ic_to_i @INSERT_KEY;",
+        f"sub {cnt(DOC_CAPACITY)} st_ib' lookup ib_to_i k7c;",
+    ])
+    add_lookup('rmove1_action', [
+        "sub st_lok' lookup rd_lok_lig lookup rd_lok_exp @CELL;",
+        "sub st_a' lookup rd_a_lig lookup rd_a_exp @CELL;",
+        "sub st_d' lookup rd_d_lig lookup rd_d_exp @CELL @CELL;",
+        "sub st_ic' lookup rd_ic_lig lookup rd_ic_exp @CELL;",
+        "sub st_del' lookup rd_del_lig lookup rd_del_exp @CELL;",
+        "sub @J_STATES' lookup rj_lig lookup rj_exp @CELL;",
+    ])
+    add_lookup('xres_action', [
+        "sub st_xs' lookup xs_to_n @CELL;",
+        "sub st_xs' lookup to_hl @NL;",
+        "sub st_xs' lookup to_hl @KEY;",
+    ])
+    add_lookup('cross1_action', [
+        "sub nl' lookup nlc_lig lookup nlc_exp col0 @CNT @K_STATES;",
+        "sub nl' lookup nlc_lig lookup nlc_exp col0 @CNT st_last;",
+    ])
+    add_lookup('crosscnt_action', [
+        "sub nl' lookup nlcn_lig lookup nlcn_exp @CNT @K_STATES;",
+        "sub nl' lookup nlcnd_lig lookup nlcnd_exp @CNT st_last;",
+    ])
+    add_lookup('cross2_action', [
+        "sub nl' lookup nlk_lig lookup nlk_exp @K_STATES;",
+        "sub nl' lookup nll_lig lookup nll_exp st_last;",
+    ])
+    add_lookup('rmove2_action', [
+        "sub @J2_POS' lookup rj2_lig lookup rj2_exp @CELL @CELL;",
+        "sub @K2_POS' lookup rk2_lig lookup rk2_exp @CELL @CELL;",
+    ])
+
     # top-level
     top = []
     def add_top(name, rules):
@@ -414,22 +539,20 @@ def build(N: int, out_path: Path, write_fea: Path | None = None):
 
     add_top('init_key_rest', ['sub @RAW_OR_KEY @RAW\' lookup to_key;'])
     add_top('init_first', ['sub @RAW\' lookup to_init;'])
+    add_top('count_rem', ["sub @REM_ALL' lookup rem_move_lig lookup rem_move_exp @AFTER_REM;"])
 
-    for s in range(1, N + 1):
+    for s in range(1, history_keys + 1):
         add_top(f'tok{s}', ["sub @BOUND @KEY' lookup key_to_bits;"])
-        passes = 0 if s == 1 else s + 5
+        # The first key can only change mode, so at most s - 2 live glyphs can
+        # sit between the cursor and key s, and the document itself holds at
+        # most DOC_CAPACITY glyphs.
+        passes = max(0, min(s - 2, DOC_CAPACITY))
         for p in range(passes):
             add_top(f'mv{s}_{p}', ["sub @MOVE' lookup mv_lig lookup mv_exp @BIT;"])
         add_top(f'dec{s}', ["sub @BIT' lookup bits_to_key;"])
-        add_top(f'pending{s}', [
-            "sub st_dd' lookup to_ddd k64;",
-            "sub st_dd' lookup dd_to_n @KEY_NON_D;",
-        ])
-        add_top(f'insclass{s}', [
-            "sub st_i' lookup to_hl k5c;",
-            "sub st_i' lookup to_ib k7c;",
-            "sub st_i' lookup to_ic @INSERT_KEY;",
-        ])
+        add_top(f'pending{s}', ["sub st_dd' lookup pending_action;"])
+        add_top(f'insclass{s}', ["sub st_i' lookup insclass_action;"])
+        add_top(f'insgate{s}', ["sub @GATE_STATES' lookup insgate_action;"])
         norm_rules = [
             "sub st_n' lookup to_i k69;",
             "sub st_n' lookup to_a k61;",
@@ -441,67 +564,54 @@ def build(N: int, out_path: Path, write_fea: Path | None = None):
             "sub st_n' lookup to_dd k64;",
         ]
         for c in range(N + 1):
-            norm_rules.append(f"sub {col(c)} st_n' k6a by {jt(c)};")
-            norm_rules.append(f"sub {col(c)} st_n' k6b by {kt(c)};")
+            norm_rules.append(f"sub {col(c)} @CNT st_n' lookup to_j{c} k6a;")
+            norm_rules.append(f"sub {col(c)} @CNT st_n' lookup to_k{c} k6b;")
         add_top(f'normclass{s}', norm_rules)
         add_top(f'inscell{s}', ["sub st_ic @INSERT_KEY' lookup key_to_cell;"])
         add_top(f'inspipe{s}', ["sub st_ib k7c' lookup pipe_to_nl;"])
         add_top(f'delkey{s}', ["sub @STATE_ALL @KEY' lookup key_to_dead;"])
         add_top(f'deldead{s}', ["sub deadkey by NULL;"])
+        add_top(f'incins{s}', ["sub @CNT_BELOW' lookup cnt_inc st_ic;"])
         add_top(f'ibstate{s}', ["sub st_ib' lookup ibnl_lig lookup ibnl_exp nl;"])
         add_top(f'xdel{s}', ["sub st_x' lookup xdel_lig @CELL;"])
-        add_top(f'xres{s}', [
-            "sub st_xs' lookup xs_to_n @CELL;",
-            "sub st_xs' lookup to_hl @NL;",
-            "sub st_xs' lookup to_hl @KEY;",
-        ])
+        add_top(f'xdec{s}', ["sub @CNT_POS' lookup cnt_dec st_xs;"])
+        add_top(f'xres{s}', ["sub st_xs' lookup xres_action;"])
         add_top(f'xclean{s}', ["sub st_x' lookup x_to_n;"])
         add_top(f'lgate{s}', ["sub st_l' lookup to_lok @CELL @CELL;"])
-        for i in range(s - 1):
-            add_top(f'left1_{s}_{i}', [
-                "sub @CELL' lookup cl_l_lig lookup cl_l_exp @COL @LEFT_STATES;",
-                "sub @CELL' lookup sl_l_lig lookup sl_l_exp @LEFT_STATES;",
-            ])
+        # After s - 1 earlier keys at most s - 2 live glyphs exist. Vertical
+        # motion can temporarily park the cursor at column DOC_CAPACITY while
+        # scanning a full line, so keep all DOC_CAPACITY left steps.
+        left_steps = max(0, min(s - 2, DOC_CAPACITY))
+        for i in range(left_steps):
+            add_top(f'left1_{s}_{i}', ["sub @CELL' lookup left_action @LEFT_TRIGGER;"])
         add_top(f'clean1{s}', [
             "sub st_z' lookup z_to_n;",
             "sub st_hl' lookup hl_to_n;",
             "sub st_ddd' lookup ddd_to_del;",
         ])
-        add_top(f'rmove1{s}', [
-            "sub st_lok' lookup rd_lok_lig lookup rd_lok_exp @CELL;",
-            "sub st_a' lookup rd_a_lig lookup rd_a_exp @CELL;",
-            "sub st_d' lookup rd_d_lig lookup rd_d_exp @CELL @CELL;",
-            "sub st_ic' lookup rd_ic_lig lookup rd_ic_exp @CELL;",
-            "sub st_del' lookup rd_del_lig lookup rd_del_exp @CELL;",
-            "sub @J_STATES' lookup rj_lig lookup rj_exp @CELL;",
-        ])
+        add_top(f'rmove1{s}', ["sub @RMOVE1_STATES' lookup rmove1_action;"])
+        add_top(f'cntm1{s}', ["sub @CNT' lookup cntm_lig lookup cntm_exp @MCELL;"])
         add_top(f'catch1{s}', ["sub @COL' lookup cm_lig lookup cm_exp @MCELL;"])
         add_top(f'postclean1{s}', [
-            "sub st_ld' lookup ld_to_n;",
-            "sub st_l' lookup l_to_n;",
-            "sub st_lok' lookup l_to_n;",
-            "sub st_d' lookup d_to_n;",
-            "sub st_ic' lookup ic_to_i;",
-            "sub st_a' lookup a_to_i;",
+            "sub st_ld by st_n;",
+            "sub st_l by st_n;",
+            "sub st_lok by st_n;",
+            "sub st_d by st_n;",
+            "sub st_ic by st_i;",
+            "sub st_a by st_i;",
         ])
         add_top(f'jnl{s}', ["sub @J_STATES' lookup jnl_lig lookup jnl_exp nl;"])
         add_top(f'delnl{s}', ["sub st_del' lookup delnl_lig lookup delnl_exp nl;"])
+        add_top(f'cntdcells{s}', ["sub @CNT_POS' lookup cnd_lig lookup cnd_exp @DCELL;"])
+        add_top(f'cntdnl{s}', ["sub @CNT_POS' lookup cndnl_lig lookup cndnl_exp dnl;"])
         add_top(f'deldcells{s}', ["sub @DCELL' lookup delete_dcell;"])
         add_top(f'dellast{s}', ["sub st_del' lookup del_to_last;"])
-        add_top(f'cross1{s}', [
-            "sub nl' lookup nlc_lig lookup nlc_exp col0 @K_STATES;",
-            "sub nl' lookup nlc_lig lookup nlc_exp col0 st_last;",
-        ])
-        add_top(f'cross2{s}', [
-            "sub nl' lookup nlk_lig lookup nlk_exp @K_STATES;",
-            "sub nl' lookup nll_lig lookup nll_exp st_last;",
-        ])
-        for i in range(s - 1):
-            add_top(f'left2_{s}_{i}', [
-                "sub @CELL' lookup cl_l_lig lookup cl_l_exp @COL @LEFT_STATES;",
-                "sub @CELL' lookup sl_l_lig lookup sl_l_exp @LEFT_STATES;",
-            ])
-        add_top(f'resetcol{s}', ["sub @COL' lookup col_to0 @RESET_STATES;"])
+        add_top(f'cross1{s}', ["sub nl' lookup cross1_action;"])
+        add_top(f'crosscnt{s}', ["sub nl' lookup crosscnt_action;"])
+        add_top(f'cross2{s}', ["sub nl' lookup cross2_action;"])
+        for i in range(left_steps):
+            add_top(f'left2_{s}_{i}', ["sub @CELL' lookup left_action @LEFT_TRIGGER;"])
+        add_top(f'resetcol{s}', ["sub @COL' lookup col_to0 @CNT @RESET_STATES;"])
         add_top(f'jkconv{s}', [
             "sub @J_STATES' lookup jk_to2;",
             "sub @K_STATES' lookup jk_to2;",
@@ -513,11 +623,11 @@ def build(N: int, out_path: Path, write_fea: Path | None = None):
             "sub st_last by st_n;",
             "sub st_del by st_n;",
         ])
-        add_top(f'colnlreset{s}', ["sub @COL' lookup cnl_lig lookup cnl_exp nl @NL_RESET_STATES;"])
-        add_top(f'rmove2{s}', [
-            "sub @J2_POS' lookup rj2_lig lookup rj2_exp @CELL @CELL;",
-            "sub @K2_POS' lookup rk2_lig lookup rk2_exp @CELL @CELL;",
-        ])
+        add_top(f'cntib{s}', ["sub @CNT_BELOW' lookup cnt_inc nl st_i;"])
+        add_top(f'cntnlleft{s}', ["sub @CNT' lookup cnl_left_lig lookup cnl_left_exp nl @NL_RESET_STATES;"])
+        add_top(f'colnlreset{s}', ["sub @COL' lookup cnl_lig lookup cnl_exp nl @CNT @NL_RESET_STATES;"])
+        add_top(f'rmove2{s}', ["sub @JK2_POS' lookup rmove2_action;"])
+        add_top(f'cntm2{s}', ["sub @CNT' lookup cntm_lig lookup cntm_exp @MCELL;"])
         add_top(f'catch2{s}', ["sub @COL' lookup cm_lig lookup cm_exp @MCELL;"])
         add_top(f'j2clean{s}', [
             "sub @J2_STATES' lookup j2k2_to_n;",
@@ -526,12 +636,10 @@ def build(N: int, out_path: Path, write_fea: Path | None = None):
 
     # final cleanup and view rendering
     add_top('final_xs', ["sub st_xs' lookup to_hl;"])
-    add_top('final_left', [
-        "sub @CELL' lookup cl_l_lig lookup cl_l_exp @COL @LEFT_STATES;",
-        "sub @CELL' lookup sl_l_lig lookup sl_l_exp @LEFT_STATES;",
-    ])
+    add_top('final_left', ["sub @CELL' lookup left_action @LEFT_TRIGGER;"])
     add_top('final_hl', ["sub st_hl' lookup hl_to_n;"])
     add_top('final_norm', [f'sub {st} by {ST_N};' for st in states if st not in (ST_N, ST_I)])
+    add_top('final_cnt', [f'sub {cnt(n)} by NULL;' for n in range(DOC_CAPACITY + 1)])
     add_top('render_split', [f'sub {col(c)} st_n by {cs_p("n", c)};' for c in range(VC)] + [f'sub {col(c)} st_i by {cs_p("i", c)};' for c in range(VC)])
     add_top('render_split_exp', [f'sub {cs_p(mode, c)} by walker {cp_g(mode, c)};' for mode in ('n', 'i') for c in range(VC)])
     for i in range(N):
@@ -571,17 +679,23 @@ def build(N: int, out_path: Path, write_fea: Path | None = None):
     for c in range(VC - 1):
         col_rules.append(f"sub @VMCOL{c} @CELL' lookup cell_to_vm{c + 1};")
     add_top('render_coltag', col_rules)
+    remaining_rules = []
+    for n in range(history_keys + 1):
+        digits = str(n)
+        glyphs_out = [status_g(ord(ch), count_positions[i]) for i, ch in enumerate(digits)]
+        remaining_rules.append(f"sub {rem(n)} by {' '.join(glyphs_out)};")
+    add_top('render_rem', remaining_rules)
 
     fea.append('feature rlig { ' + ' '.join(f'lookup {name};' for name in top) + ' } rlig;')
     # GPOS mark-to-base positioning lays out the fixed-cell terminal view.
     mark_classes = {}
     for c in range(VC):
         mark_classes[f'VC{c}'] = [vm_g(cp, c) for cp in PRINTABLE] + [vcur_g(cp, c) for cp in PRINTABLE] + [vblock_g(c)]
-    status_by_pos = {pos: [] for pos in STATUS_POSITIONS}
+    status_by_pos = {pos: [] for pos in status_positions}
     for name in view_status:
         pos = int(name.rsplit('_', 1)[1])
         status_by_pos[pos].append(name)
-    for pos in STATUS_POSITIONS:
+    for pos in status_positions:
         mark_classes[f'SC{pos}'] = status_by_pos[pos]
     for clsname, glyph_names in mark_classes.items():
         fea.append(f"markClass [{' '.join(glyph_names)}] <anchor 0 0> @{clsname};")
@@ -590,7 +704,7 @@ def build(N: int, out_path: Path, write_fea: Path | None = None):
         parts = [f'pos base {base_g(r)}']
         for c in range(VC):
             parts.append(f'<anchor {c * CELL_ADVANCE} {-r * LINE_HEIGHT}> mark @VC{c}')
-        for pos in STATUS_POSITIONS:
+        for pos in status_positions:
             parts.append(f'<anchor {pos * CELL_ADVANCE} {-N * LINE_HEIGHT}> mark @SC{pos}')
         fea.append(' '.join(parts) + ';')
     fea.append('} mark;')
@@ -607,9 +721,20 @@ def build(N: int, out_path: Path, write_fea: Path | None = None):
     font['head'].modified = FIXED_TIMESTAMP
     font.save(out_path)
 
+def history_key_count(value: str) -> int:
+    count = int(value)
+    if not 1 <= count <= MAX_HISTORY_KEYS:
+        raise argparse.ArgumentTypeError(f'must be between 1 and {MAX_HISTORY_KEYS}')
+    return count
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('--max-keys', type=int, default=DEFAULT_MAX_KEYS)
+    p.add_argument(
+        '--max-keys',
+        type=history_key_count,
+        default=DEFAULT_HISTORY_KEYS,
+        help=f'raw history limit, 1 through {MAX_HISTORY_KEYS} (default: {DEFAULT_HISTORY_KEYS})',
+    )
     p.add_argument('--out', type=Path, default=Path(__file__).resolve().parent / 'Vim.ttf')
     p.add_argument('--fea', type=Path, default=None, help=argparse.SUPPRESS)
     a = p.parse_args()

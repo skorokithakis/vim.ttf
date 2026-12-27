@@ -17,10 +17,16 @@ import build_font
 ROOT = Path(__file__).resolve().parent
 FONT_PATH = ROOT / "Vim.ttf"
 PRINTABLE_CHARS = [chr(cp) for cp in range(0x20, 0x7F)]
-MAX_KEYS = build_font.DEFAULT_MAX_KEYS
+HISTORY_KEYS = build_font.DEFAULT_HISTORY_KEYS
+DOC_CAPACITY = build_font.DOC_CAPACITY
+VIEW_BOUND = build_font.VIEW_BOUND
+VIEW_COLS = VIEW_BOUND + 1
 CELL = build_font.CELL_ADVANCE
 LINE = build_font.LINE_HEIGHT
-STATUS_Y = -MAX_KEYS * LINE
+STATUS_Y = -VIEW_BOUND * LINE
+REMAINING_POSITION = build_font.REMAINING_POSITION
+REMAINING_WIDTH = len(str(HISTORY_KEYS))
+STATUS_WIDTH = REMAINING_POSITION + REMAINING_WIDTH
 
 
 def load_font(path: Path) -> hb.Font:
@@ -35,17 +41,19 @@ def model_state(history: str) -> tuple[list[str], int, int, str]:
     pending_d = False
     for ch in history:
         line = lines[row]
+        doc_length = sum(len(item) for item in lines) + len(lines) - 1
         if mode == "insert":
             pending_d = False
             if ch == "\\":
                 mode = "normal"
                 col = col - 1 if col > 0 else 0
             elif ch == "|":
-                lines[row] = line[:col]
-                lines.insert(row + 1, line[col:])
-                row += 1
-                col = 0
-            else:
+                if doc_length < DOC_CAPACITY:
+                    lines[row] = line[:col]
+                    lines.insert(row + 1, line[col:])
+                    row += 1
+                    col = 0
+            elif doc_length < DOC_CAPACITY:
                 lines[row] = line[:col] + ch + line[col:]
                 col += 1
             continue
@@ -200,10 +208,12 @@ def check_view(font: hb.Font, history: str) -> dict:
     else:
         assert kind == "vb", (history, "cursor should be blank cell", view["cursor"])
 
-    expected_status = ("INSERT" if mode == "insert" else "NORMAL") + (
-        f" {row + 1:02d}:{col + 1:02d}"
-    )
-    actual_status = "".join(view["status"].get(pos, " ") for pos in range(12))
+    remaining = HISTORY_KEYS - len(history)
+    expected_status = (
+        ("INSERT" if mode == "insert" else "NORMAL")
+        + f" {row + 1:02d}:{col + 1:02d} {remaining}"
+    ).ljust(STATUS_WIDTH)
+    actual_status = "".join(view["status"].get(pos, " ") for pos in range(STATUS_WIDTH))
     assert actual_status == expected_status, (
         history,
         "status",
@@ -246,7 +256,7 @@ def test_single_line_examples(font: hb.Font) -> None:
     for history, expected_text in cases.items():
         view = check_view(font, history)
         actual_text = "\n".join(
-            "".join(view["text"].get((r, c), "") for c in range(MAX_KEYS + 1))
+            "".join(view["text"].get((r, c), "") for c in range(VIEW_COLS))
             for r in range(len(view["bases"]))
         )
         assert actual_text == expected_text, f"{history!r}: got {actual_text!r}"
@@ -282,7 +292,7 @@ def test_multiline_examples(font: hb.Font) -> None:
     for history, expected_text in cases.items():
         view = check_view(font, history)
         actual_text = "\n".join(
-            "".join(view["text"].get((r, c), "") for c in range(MAX_KEYS + 1))
+            "".join(view["text"].get((r, c), "") for c in range(VIEW_COLS))
             for r in range(len(view["bases"]))
         )
         assert actual_text == expected_text, f"{history!r}: got {actual_text!r}"
@@ -303,7 +313,7 @@ def test_every_printable_character(font: hb.Font) -> None:
 def test_seeded_fuzz(font: hb.Font) -> None:
     rng = random.Random(20261227)
     for case_index in range(250):
-        length = MAX_KEYS if case_index % 3 == 0 else rng.randint(1, MAX_KEYS)
+        length = HISTORY_KEYS if case_index % 3 == 0 else rng.randint(1, HISTORY_KEYS)
         history = "".join(rng.choice(PRINTABLE_CHARS) for _ in range(length))
         check_view(font, history)
 
@@ -312,7 +322,7 @@ def test_seeded_command_fuzz(font: hb.Font) -> None:
     rng = random.Random(9173)
     for _ in range(400):
         chars: list[str] = []
-        while len(chars) < MAX_KEYS:
+        while len(chars) < HISTORY_KEYS:
             roll = rng.random()
             if roll < 0.35:
                 chars.append(rng.choice("abcXYZ09 ."))
@@ -326,25 +336,128 @@ def test_seeded_command_fuzz(font: hb.Font) -> None:
                 chars.append(rng.choice("ahjklx0$"))
             else:
                 chars.append("d")
-        check_view(font, "".join(chars[:MAX_KEYS]))
+        check_view(font, "".join(chars[:HISTORY_KEYS]))
 
 
 def test_boundaries(font: hb.Font) -> None:
-    many_rows = "i" + "|" * (MAX_KEYS - 1)
+    many_rows = "i" + "|" * (HISTORY_KEYS - 1)
     view = check_view(font, many_rows)
-    assert len(view["bases"]) == MAX_KEYS
-    assert view["cursor"] == ("vb", MAX_KEYS - 1, 0, None)
-    expected_status = f"INSERT {MAX_KEYS:02d}:01"
-    actual_status = "".join(view["status"].get(pos, " ") for pos in range(12))
+    assert len(view["bases"]) == DOC_CAPACITY + 1
+    assert view["cursor"] == ("vb", DOC_CAPACITY, 0, None)
+    expected_status = f"INSERT {DOC_CAPACITY + 1:02d}:01 0".ljust(STATUS_WIDTH)
+    actual_status = "".join(view["status"].get(pos, " ") for pos in range(STATUS_WIDTH))
     assert actual_status == expected_status, (actual_status, expected_status)
 
-    full_line = "i" + "a" * (MAX_KEYS - 1)
+    full_line = "i" + "a" * (HISTORY_KEYS - 1)
     view = check_view(font, full_line)
-    assert view["cursor"] == ("vb", 0, MAX_KEYS - 1, None)
-    assert view["text"] == {(0, c): "a" for c in range(MAX_KEYS - 1)}
-    expected_status = f"INSERT 01:{MAX_KEYS:02d}"
-    actual_status = "".join(view["status"].get(pos, " ") for pos in range(12))
+    assert view["cursor"] == ("vb", 0, DOC_CAPACITY, None)
+    assert view["text"] == {(0, c): "a" for c in range(DOC_CAPACITY)}
+    expected_status = f"INSERT 01:{DOC_CAPACITY + 1:02d} 0".ljust(STATUS_WIDTH)
+    actual_status = "".join(view["status"].get(pos, " ") for pos in range(STATUS_WIDTH))
     assert actual_status == expected_status, (actual_status, expected_status)
+
+
+def test_document_capacity(font: hb.Font) -> None:
+    over = "i" + "a" * (DOC_CAPACITY + 1)
+    view = check_view(font, over)
+    assert view["text"] == {(0, c): "a" for c in range(DOC_CAPACITY)}
+    assert view["cursor"] == ("vb", 0, DOC_CAPACITY, None)
+
+    newline_over = "i" + "a" * DOC_CAPACITY + "|b"
+    view = check_view(font, newline_over)
+    assert view["text"] == {(0, c): "a" for c in range(DOC_CAPACITY)}
+    assert view["cursor"] == ("vb", 0, DOC_CAPACITY, None)
+
+    reuse = "i" + "a" * DOC_CAPACITY + "\\x0iB\\"
+    view = check_view(font, reuse)
+    assert view["text"] == {(0, 0): "B", **{(0, c + 1): "a" for c in range(DOC_CAPACITY - 1)}}
+
+    delete_line = "i" + "a" * 10 + "|" + "b" * 20 + "\\kddiC\\"
+    view = check_view(font, delete_line)
+    assert view["text"] == {(0, 0): "C", **{(0, c + 1): "b" for c in range(20)}}
+
+    ignored_at_start = "i" + "a" * DOC_CAPACITY + "\\0iB\\"
+    view = check_view(font, ignored_at_start)
+    assert view["text"] == {(0, c): "a" for c in range(DOC_CAPACITY)}
+
+
+def test_128_key_history(font: hb.Font) -> None:
+    motion = "hjllllllkkj"
+    history = ("i" + "a" * 30 + "|" + "b" + "\\" + motion * 10)[: HISTORY_KEYS - 1] + "j"
+    assert len(history) == HISTORY_KEYS
+    check_view(font, history)
+    multiline_motion = (
+        "i" + "a" * 10 + "|" + "b" * 10 + "|" + "c" * 8 + "\\" + motion * 10
+    )[: HISTORY_KEYS - 1] + "j"
+    assert len(multiline_motion) == HISTORY_KEYS
+    check_view(font, multiline_motion)
+    at_capacity = ("i" + "z" * 31 + "|" + "q" * 10 + "\\" + motion * 8 + "x")[:HISTORY_KEYS - 1] + "k"
+    assert len(at_capacity) == HISTORY_KEYS
+    check_view(font, at_capacity)
+
+
+def test_remaining_counter(font: hb.Font) -> None:
+    seed = "i" + "abc|def" * 20
+    for length in (1, 2, 10, 32, 64, 126, 127, 128):
+        history = seed[:length]
+        view = check_view(font, history)
+        suffix = "".join(
+            view["status"].get(pos, " ")
+            for pos in range(REMAINING_POSITION, STATUS_WIDTH)
+        ).rstrip()
+        assert suffix == str(HISTORY_KEYS - length), (length, suffix)
+    full = seed[:HISTORY_KEYS]
+    for removed in (1, 2, 3):
+        view = check_view(font, full[:-removed])
+        suffix = "".join(
+            view["status"].get(pos, " ")
+            for pos in range(REMAINING_POSITION, STATUS_WIDTH)
+        ).rstrip()
+        assert suffix == str(removed), (removed, suffix)
+
+
+def test_max_distance_transport(font: hb.Font) -> None:
+    line_history = "i" + "a" * 31 + "\\0x"
+    view = check_view(font, line_history)
+    assert view["text"] == {(0, c): "a" for c in range(30)}
+
+    newline_history = "i" + "|" * 31 + "\\" + "k" * 31 + "dd" + "iZ"
+    view = check_view(font, newline_history)
+    assert view["text"] == {(0, 0): "Z"}
+    assert len(view["bases"]) == 31
+    assert view["cursor"] == ("vb", 0, 1, None)
+
+
+def test_font_limits() -> None:
+    font = TTFont(FONT_PATH)
+    glyph_count = len(font.getGlyphOrder())
+    assert glyph_count < 65535, glyph_count
+    gsub = font["GSUB"].table
+    subtable_count = sum(len(lookup.SubTable) for lookup in gsub.LookupList.Lookup)
+    assert subtable_count < 16384, subtable_count
+
+
+def test_build_bounds() -> None:
+    assert build_font.MAX_HISTORY_KEYS == 128
+    assert build_font.history_key_count("1") == 1
+    assert build_font.history_key_count("128") == 128
+    for invalid in ("0", "129"):
+        try:
+            build_font.history_key_count(invalid)
+        except build_font.argparse.ArgumentTypeError:
+            pass
+        else:
+            raise AssertionError(f"history_key_count accepted {invalid}")
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "rejected.ttf"
+        for invalid in (0, 129):
+            try:
+                build_font.build(invalid, out)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError(f"build accepted history_keys={invalid}")
+            assert not out.exists(), invalid
 
 
 def test_outlines() -> None:
@@ -393,6 +506,7 @@ def test_undo_by_removing_last_key(font: hb.Font) -> None:
         "iabc|def\\$iY\\",
         "iabc|def\\aX\\",
         "iabc||def\\kaX\\",
+        ("i" + "a" * 30 + "|" + "b" * 20 + "\\" + "hjllllllkkj" * 10)[: HISTORY_KEYS],
     ]
     for history in histories:
         for removed in (1, 2, 3):
@@ -404,7 +518,7 @@ def test_font_is_reproducible() -> None:
     expected = FONT_PATH.read_bytes()
     with tempfile.TemporaryDirectory() as tmp:
         rebuilt = Path(tmp) / "Vim.ttf"
-        build_font.build(MAX_KEYS, rebuilt)
+        build_font.build(HISTORY_KEYS, rebuilt)
         assert rebuilt.read_bytes() == expected, "Vim.ttf does not match build_font.py output"
 
 
@@ -417,6 +531,12 @@ def main() -> None:
         ("seeded history fuzz", lambda: test_seeded_fuzz(font)),
         ("seeded command fuzz", lambda: test_seeded_command_fuzz(font)),
         ("boundaries", lambda: test_boundaries(font)),
+        ("document capacity", lambda: test_document_capacity(font)),
+        ("remaining counter", lambda: test_remaining_counter(font)),
+        ("max-distance transport", lambda: test_max_distance_transport(font)),
+        ("128-key history", lambda: test_128_key_history(font)),
+        ("font limits", test_font_limits),
+        ("build bounds", test_build_bounds),
         ("outlines", test_outlines),
         ("undo by removing last key", lambda: test_undo_by_removing_last_key(font)),
         ("reproducible build", test_font_is_reproducible),

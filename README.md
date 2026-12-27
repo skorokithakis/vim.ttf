@@ -20,9 +20,11 @@ And, lucky you, you can try it right now at
 ./build_font.py
 ```
 
-This writes `Vim.ttf` next to the script. The default bounded history limit is
-32 raw keys; pass `--max-keys N` to rebuild with a different limit. Builds are
-byte-reproducible.
+This writes `Vim.ttf` next to the script. The default bounded raw history limit
+is 128 keys; pass `--max-keys N` with `N` from 1 through 128 to rebuild with a
+different limit. Sizes outside that range are rejected before font generation.
+The view geometry stays fixed at 32 text rows, 33 columns, and one status row.
+Builds are byte-reproducible.
 
 ## Test
 
@@ -31,19 +33,23 @@ byte-reproducible.
 ```
 
 The tests shape real histories with HarfBuzz and verify the shaped terminal
-view: text content and positions, block cursor position, mode and one-based
-row/column status, command interactions, boundaries, undo by removing the last
-key, outlines, and reproducible builds.
+view: text content and positions, block cursor position, mode, one-based
+row/column and remaining-key status, command interactions, boundaries, undo by
+removing the last key, outlines, build bounds, font limits, and reproducible
+builds.
 
 ## Demo
 
 Try it live at <https://skorokithakis.github.io/vim.ttf/>, or open `index.html`
 in a browser. GitHub Pages serves the repository root from `main`, so every
-push redeploys the demo. The editable box holds one raw history line.
-The checkbox switches the same editable element between `Vim.ttf` and a system
-monospace font, which shows the raw history on one line. Enter types `|` and
-Esc types `\`, so the history stays valid without reading the instructions. The
-font loads from the `Vim.ttf` file next to the page.
+push redeploys the demo. The editable box holds one raw history line and starts
+with `iabc|def|ghi\k0l`, which leaves the cursor on the middle line with room to
+move vertically. The checkbox switches the same editable element between
+`Vim.ttf` and a system monospace font, which shows the raw history on one line.
+Enter types `|` and Esc types `\`, so the history stays valid without reading
+the instructions. The font loads from the `Vim.ttf` file next to the page. The
+status row shows the remaining raw keystrokes, reaching `0` at 128 keys, and the
+live document holds at most 31 characters including line breaks.
 
 The page also explains how the font works step by step. `index.html` is
 generated with `./explainer/build_page.py` after changing the font or
@@ -51,10 +57,11 @@ generated with `./explainer/build_page.py` after changing the font or
 
 Example histories:
 
-- `ihello world|second line\` gives two lines with spaces, a block cursor on
-  the last character, and `NORMAL 02:11`.
+- `iabc|def|ghi\k0l` gives three short lines with the cursor on the middle line
+  at row 2 column 2, and `NORMAL 02:02 112`.
 - `iabc|def\kiX\` gives `abXc` on the first line and `def` on the second.
-- `iabc\hx` gives `ac`; Backspace drops the final `x` and returns to `abc`.
+- `iabc\hx` gives `ac`; Backspace drops the final `x` and returns to `abc` and
+  raises the remaining raw keystroke count.
 
 
 ## Supported editing
@@ -75,6 +82,9 @@ its GPOS `mark` feature lays out the terminal view:
   length without Vim's sticky desired-column state. A lone `d` followed by
   another key cancels and processes that key. Other printable keys are no-ops
   in normal mode.
+- The live document capacity is 31 glyphs, counting text cells and line breaks.
+  Insertions at capacity are ignored; editing, deletion, and reusing the freed
+  space still work.
 - Removing the last key from the raw history is undo: shaping always recomputes
   the result from the whole history.
 
@@ -87,8 +97,10 @@ OpenType mark-to-base positioning, with zero advances on all final glyphs:
 - The cursor is a block cursor: an inverted block with the character cut out
   over a character, or a solid block on an empty line or past the end of a
   line.
-- A bottom status row shows the mode and zero-padded one-based row and column,
-  for example `NORMAL 01:01` or `INSERT 02:03`.
+- A bottom status row shows the mode, zero-padded one-based row and column, and
+  the remaining raw keystrokes out of the history limit, for example
+  `NORMAL 01:01 127` or `INSERT 02:03 125`. The remaining count is `0` at 128
+  raw keys.
 
 Character outlines are derived from the ASCII subset of DejaVu Sans Mono
 (Bitstream Vera license, see `LICENSE-DejaVu.txt`), stored in `outlines.json`
@@ -98,10 +110,16 @@ original.
 
 ## Measured practical limits
 
-At the default limit of 32 keys the font is about 1.8 MB. A build takes about
-23 s on this machine. Shaping in HarfBuzz takes about 0.3 ms for short histories
-and 2.3 ms at 32 keys. The view has 33 columns, 32 text rows, and one status row.
-The key limit is 32 by default; view coordinates support up to 36 keys. Raw
-history is one line of printable ASCII only. `|` in insert mode produces a line
-break rather than a literal pipe. An empty raw history produces no shaped
-glyphs, so the view requires at least one typed key.
+At the default raw history limit of 128 keys the font is about 2.6 MB
+(2,628,464 bytes) with 58,863 glyphs. A build takes about 1 min 45 s on this
+machine. Shaping in HarfBuzz takes about 2.6 ms for short histories, 13 ms at 32
+keys, and 17–19 ms at 128 keys. The view has 33 columns, 32 text rows, and one
+status row. Raw history is one line of printable ASCII only. `|` in insert mode
+produces a line break rather than a literal pipe. An empty raw history produces
+no shaped glyphs, so the view requires at least one typed key.
+
+The live document capacity is 31 glyphs including line breaks. Further
+insertions are ignored until a deletion frees space. The 128-key history uses
+16,292 of the 16,384 GSUB subtables HarfBuzz accepts before rejecting the table,
+so 128 is the largest reliable raw history limit for this implementation and
+adding another stage would exceed the limit.
