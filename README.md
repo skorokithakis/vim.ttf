@@ -45,6 +45,10 @@ monospace font, which shows the raw history on one line. Enter types `|` and
 Esc types `\`, so the history stays valid without reading the instructions. The
 font loads from the `Vim.ttf` file next to the page.
 
+The page also explains how the font works step by step. `index.html` is
+generated with `./explainer/build_page.py` after changing the font or
+`explainer/template.html`.
+
 Example histories:
 
 - `ihello world|second line\` gives two lines with spaces, a block cursor on

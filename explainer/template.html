@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vim.ttf</title>
+<style>
+  @font-face {
+    font-family: "Vim";
+    src: url("Vim.ttf") format("truetype");
+    font-display: block;
+  }
+
+  :root {
+    color-scheme: light;
+    --ink: #16181d;
+    --muted: #5b616e;
+    --faint: #8a909c;
+    --rule: #e1e4ea;
+    --paper: #ffffff;
+    --panel: #f6f7f9;
+    --accent: #1f7a3a;
+    --screen: #121410;
+    --screen-ink: #e9ece4;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+
+  main {
+    max-width: 920px;
+    margin: 0 auto;
+    padding: 48px 24px 96px;
+  }
+
+  h1 { font-size: 34px; line-height: 1.15; margin: 0 0 12px; letter-spacing: -0.01em; }
+  h2 {
+    font-size: 23px;
+    line-height: 1.25;
+    margin: 64px 0 12px;
+    padding-top: 24px;
+    border-top: 1px solid var(--rule);
+  }
+  h3 { font-size: 17px; margin: 32px 0 8px; }
+  p, li { max-width: 68ch; }
+  p { margin: 0 0 14px; }
+  .lead { font-size: 18px; color: #2b2f37; }
+  a { color: var(--accent); text-underline-offset: 3px; }
+  code {
+    font: 0.86em/1.4 var(--mono);
+    background: var(--panel);
+    border: 1px solid var(--rule);
+    padding: 0 4px;
+    border-radius: 3px;
+  }
+  pre {
+    margin: 0 0 14px;
+    padding: 10px 12px;
+    background: var(--panel);
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    overflow-x: auto;
+  }
+  pre code { background: none; border: 0; padding: 0; }
+  .downloads { padding-left: 18px; }
+  .downloads li { margin: 4px 0; }
+  .muted { color: var(--muted); }
+  figure { margin: 20px 0 28px; }
+  figcaption { color: var(--muted); font-size: 14px; margin-top: 8px; max-width: 70ch; }
+
+  /* Demo. */
+  .demo { display: grid; grid-template-columns: auto 1fr; gap: 28px; align-items: start; margin: 28px 0 8px; }
+  .demo-notes { font-size: 15px; }
+  .demo-notes ul { padding-left: 18px; margin: 8px 0 14px; }
+  .demo-notes li { margin: 2px 0; }
+  .screen-wrap {
+    display: inline-block;
+    padding: 8px;
+    background: var(--screen);
+    border-radius: 6px;
+  }
+  .screen {
+    width: 16.7em;
+    height: 30.3em;
+    padding: 0.15em 0.1em;
+    overflow: hidden;
+    white-space: pre;
+    background: var(--screen);
+    color: var(--screen-ink);
+    caret-color: transparent;
+    font-family: "Vim", monospace;
+    font-size: 15px;
+    line-height: 1;
+  }
+  .screen:focus { outline: 2px solid var(--accent); outline-offset: 6px; }
+  .mini .screen { font-size: 11px; }
+  .toggle { position: absolute; opacity: 0; pointer-events: none; }
+  .toggle-label {
+    display: inline-block;
+    padding: 4px 10px;
+    border: 1px solid #c3c8d1;
+    border-radius: 4px;
+    font-size: 14px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .toggle:focus-visible + .toggle-label { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .toggle:checked + .toggle-label { background: var(--ink); color: #fff; border-color: var(--ink); }
+  #rawmode:checked ~ .demo .live .screen {
+    width: 22em;
+    max-width: 100%;
+    height: 3em;
+    overflow-x: auto;
+    padding: 0.5em 0.6em;
+    font-family: var(--mono);
+    font-size: 15px;
+    line-height: 1.4;
+    color: var(--ink);
+    background: #fff;
+    caret-color: var(--ink);
+  }
+  #rawmode:checked ~ .demo .live { display: block; min-width: 0; max-width: 100%; background: #fff; border: 1px solid #c3c8d1; }
+  .examples { list-style: none; padding: 0; margin: 6px 0 0; }
+  .examples li { margin: 6px 0; }
+  .examples code { user-select: all; }
+
+  /* Terms. */
+  .terms { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 40px; margin: 16px 0; }
+  .terms dl { margin: 0; }
+  .terms dt { font-weight: 650; margin-top: 14px; }
+  .terms dd { margin: 2px 0 0; color: #30343c; font-size: 15px; }
+  .terms h3 { margin-top: 8px; }
+
+  /* Pipeline. */
+  .pipeline { display: flex; align-items: stretch; gap: 0; margin: 24px 0 8px; overflow-x: auto; }
+  .stage {
+    flex: 1 1 0;
+    min-width: 120px;
+    padding: 12px 12px 14px;
+    background: var(--panel);
+    border-top: 3px solid var(--rule);
+  }
+  .stage.gsub { border-top-color: var(--accent); }
+  .stage.gpos { border-top-color: #2f62b5; }
+  .stage h4 { margin: 0 0 4px; font-size: 14px; }
+  .stage p { margin: 0; font-size: 13.5px; color: var(--muted); line-height: 1.45; }
+  .stage .table-name { font: 12px var(--mono); color: var(--faint); }
+  .arrow { flex: 0 0 22px; display: flex; align-items: center; justify-content: center; color: var(--faint); font-size: 18px; }
+
+  /* Glyph chips. */
+  .tape { display: flex; flex-wrap: wrap; gap: 4px; align-items: flex-end; }
+  .g {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 34px;
+    padding: 3px 6px 2px;
+    border: 1px solid;
+    border-radius: 4px;
+    line-height: 1.15;
+  }
+  .g b { font-weight: 600; font-size: 14px; white-space: nowrap; }
+  .g i { font: normal 10px var(--mono); opacity: 0.7; white-space: nowrap; }
+  .g-raw { background: #fff; border-color: #c9ced6; }
+  .g-cell { background: #eef0f3; border-color: #c9ced6; color: var(--ink); }
+  .g-marked { background: #fff; border: 1px dashed #8a909c; color: var(--ink); }
+  .g-nl { background: #eef0f3; border-color: #c9ced6; color: var(--muted); }
+  .g-col { background: #e4edfb; border-color: #8fb0e3; color: #1c4c97; }
+  .g-state { background: #e1f2e6; border-color: #7fc395; color: #15592b; }
+  .g-key { background: #fcefd9; border-color: #e0b26a; color: #74460a; }
+  .g-bit { background: #def2f1; border-color: #7cc0bd; color: #175f5c; min-width: 22px; }
+  .g-dead { background: #fbe4e4; border-color: #e09a9a; color: #872020; }
+  .g-render { background: #f3efe2; border-color: #c7bb8d; color: #5b5020; }
+  .g-base { background: var(--screen); border-color: #2f62b5; color: #b9cdf0; }
+  .g-view { background: var(--screen); border-color: var(--screen); color: var(--screen-ink); }
+  .g-viewcursor { background: var(--screen-ink); border-color: var(--screen); color: var(--screen); }
+  .g-other { background: #fff; border-color: #ccc; }
+  .g.changed { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px #e0861a; }
+
+  .legend { list-style: none; padding: 0; margin: 16px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px 24px; }
+  .legend li { display: flex; align-items: center; gap: 10px; font-size: 14px; color: #30343c; }
+  .legend .g { flex: 0 0 auto; min-width: 58px; }
+
+  .layout-figure { padding: 20px; background: var(--panel); border-radius: 6px; }
+  .layout-figure .tape { gap: 6px; }
+  .bracket-row { display: flex; gap: 6px; margin-top: 10px; font-size: 13px; color: var(--muted); }
+
+  /* Frames. */
+  .frames { border-top: 1px solid var(--rule); }
+  .frame { padding: 12px 0 14px; border-bottom: 1px solid var(--rule); }
+  .frame-head { display: flex; gap: 12px; align-items: baseline; margin-bottom: 8px; font-size: 14.5px; }
+  .frame-head code { flex: 0 0 auto; min-width: 112px; background: none; border: 0; padding: 0; color: var(--muted); }
+  .keycap {
+    flex: 0 0 auto;
+    min-width: 46px;
+    text-align: center;
+    font: 600 14px var(--mono);
+    padding: 1px 8px;
+    border: 1px solid #b6bcc6;
+    border-bottom-width: 3px;
+    border-radius: 5px;
+    background: #fff;
+  }
+  .with-screen { display: grid; grid-template-columns: 1fr auto; gap: 28px; align-items: start; }
+  .with-screen .side { position: sticky; top: 16px; text-align: center; font-size: 13px; color: var(--muted); }
+  .with-screen .side code { display: inline-block; margin-top: 6px; }
+
+  details { margin: 18px 0; }
+  summary { cursor: pointer; font-weight: 600; }
+  details .frames { margin-top: 12px; }
+
+  .steps { counter-reset: step; list-style: none; padding: 0; margin: 16px 0; }
+  .steps li { counter-increment: step; position: relative; padding-left: 36px; margin: 10px 0; }
+  .steps li::before {
+    content: counter(step);
+    position: absolute;
+    left: 0;
+    top: 1px;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--ink);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+    text-align: center;
+    line-height: 24px;
+  }
+
+  /* Charts. */
+  .chart { width: 100%; height: auto; display: block; }
+  .chart .gridline { stroke: var(--rule); stroke-width: 1; }
+  .chart .axis { font: 11px system-ui, sans-serif; fill: var(--muted); }
+  .chart .bar-fixed { fill: #b9bfca; }
+  .chart .bar-bits { fill: #4aa6a1; }
+  .chart .bar-left { fill: #3b6fc4; }
+  .chart .line { fill: none; stroke: var(--ink); stroke-width: 2; }
+  .chart .dot { fill: #fff; stroke: var(--ink); stroke-width: 2; }
+  .chart .dot-current { fill: var(--accent); stroke: var(--accent); }
+  .chart .limit { stroke: #c0392b; stroke-dasharray: 5 4; stroke-width: 1.5; }
+  .chart .limit-text { fill: #c0392b; }
+  .chart-key { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13.5px; color: var(--muted); margin-top: 6px; }
+  .chart-key span::before { content: ""; display: inline-block; width: 11px; height: 11px; margin-right: 6px; vertical-align: -1px; border-radius: 2px; }
+  .chart-key .k-fixed::before { background: #b9bfca; }
+  .chart-key .k-bits::before { background: #4aa6a1; }
+  .chart-key .k-left::before { background: #3b6fc4; }
+  .small-multiples { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+  .small-multiples h4 { margin: 0 0 4px; font-size: 14px; }
+
+  .grid .cellbox { fill: none; stroke: var(--rule); }
+  .grid .cursorbox { fill: var(--ink); }
+  .grid .glyph { font: 600 26px var(--mono); fill: var(--ink); }
+  .grid .glyph.inverted { fill: #fff; }
+  .grid .anchor { fill: #2f62b5; }
+  .grid .anchor-hollow { fill: #fff; stroke: #2f62b5; stroke-width: 2; }
+  .grid .note { font: italic 12px system-ui, sans-serif; fill: var(--faint); }
+  .grid .break { stroke: var(--faint); stroke-dasharray: 2 5; }
+  .grid .dim { stroke: var(--muted); stroke-width: 1; marker-start: none; }
+
+  table.facts { border-collapse: collapse; font-size: 15px; margin: 12px 0; }
+  table.facts td, table.facts th { text-align: left; padding: 6px 18px 6px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  table.facts th { font-weight: 600; }
+
+  footer { margin-top: 72px; padding-top: 20px; border-top: 1px solid var(--rule); font-size: 14px; color: var(--muted); }
+
+  @media (max-width: 760px) {
+    main { padding: 32px 16px 72px; }
+    .demo, .terms, .with-screen, .small-multiples { grid-template-columns: 1fr; }
+    .with-screen .side { position: static; }
+    .pipeline { flex-direction: column; }
+    .arrow { transform: rotate(90deg); height: 22px; }
+  }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Vim.ttf</h1>
+<p class="lead">I never understood why people debated what the best editor is. It's like debating what the best sun is. We all know it's Vim, and the only question is how to put Vim in more applications that process keyboard input. It's very annoying to be using Google Docs and be trying to get back to normal mode, only to realize it doesn't have one.</p>
+<p class="lead">Well, with Vim.ttf, we don't need to any more. It's a font that's Vim. You just use your keyboard as you normally would in Vim, the only editor that exists, and Vim.ttf takes care of the rest. No software to install, no code to worry about, just font.</p>
+<p class="lead">And, lucky you, you can try it right now, right here on this page, which also isn't an editor.</p>
+<p class="muted">Source: <a href="https://github.com/skorokithakis/vim.ttf">github.com/skorokithakis/vim.ttf</a></p>
+
+<h2>Demo</h2>
+
+<input type="checkbox" id="rawmode" class="toggle">
+<label for="rawmode" class="toggle-label">Show the raw text</label>
+
+<div class="demo">
+  <div class="screen-wrap live"><div id="editor" class="screen" contenteditable="true" spellcheck="false" autocapitalize="off" aria-label="Raw Vim key history">ihello world|second line\</div></div>
+  <div class="demo-notes">
+    <p>This box holds one line of ordinary text. The Vim font shows it as an editor screen. Click in the box and type at the end.</p>
+    <ul>
+      <li><code>i</code> and <code>a</code> start insert mode.</li>
+      <li>Enter types <code>|</code> to start a new line. Esc types <code>\</code> to leave insert mode.</li>
+      <li><code>h</code> <code>j</code> <code>k</code> <code>l</code> <code>0</code> <code>$</code> move the cursor. <code>x</code> and <code>dd</code> delete.</li>
+      <li>Backspace removes the last key. This is undo.</li>
+      <li>The font reads at most 32 keys. To start again, press Ctrl+A and then Backspace.</li>
+    </ul>
+    <p>Try these histories:</p>
+    <ul class="examples">
+      <li><code>iabc|def\kiX\</code> gives <code>abXc</code> on line 1.</li>
+      <li><code>iabc\hx</code> gives <code>ac</code>.</li>
+      <li><code>ione|two|three\kdd</code> deletes line 2.</li>
+    </ul>
+  </div>
+</div>
+
+<h2>Terms</h2>
+<p>This page uses terms from font technology and names from this project. Each term has a short explanation here.</p>
+
+<div class="terms">
+  <div>
+    <h3>Fonts</h3>
+    <dl>
+    <dt>Character</dt>
+    <dd>A unit of text, for example the letter <code>a</code>. Each character has a number, its codepoint. The codepoint of <code>a</code> is <code>0x61</code>.</dd>
+    <dt>Glyph</dt>
+    <dd>One item in a font. It has an internal name, and usually a shape. A glyph is not the same as a character. This font has about 37,000 glyphs, and most of them have no shape. They exist only to hold data.</dd>
+    <dt>Shaping</dt>
+    <dd>The step that converts a string of characters into a list of glyphs with positions. The shaper does this. HarfBuzz is the shaper in Chrome, Firefox and Android.</dd>
+    <dt>GSUB</dt>
+    <dd>The glyph substitution table. Its rules replace glyphs: one with one, one with many, many with one, or one with nothing.</dd>
+    <dt>GPOS</dt>
+    <dd>The glyph positioning table. Its rules move glyphs.</dd>
+    <dt>Lookup</dt>
+    <dd>A group of rules. The shaper applies the lookups in a fixed order. For each lookup, it does one pass along the glyph list, from left to right.</dd>
+    <dt>Contextual rule</dt>
+    <dd>A rule that applies only when specified glyphs are next to the target. For example: "replace <code>st_n</code> with <code>st_i</code> when the next glyph is the key <code>i</code>". This is the only kind of "if" that a font has.</dd>
+    <dt>Mark, base and anchor</dt>
+    <dd>GPOS can attach a mark glyph to a point (an anchor) on the nearest base glyph before it. Fonts use this to put accents on letters. This font uses it to put each character on a grid.</dd>
+    </dl>
+  </div>
+  <div>
+    <h3>This project</h3>
+    <dl>
+    <dt>History</dt>
+    <dd>The text that you type, for example <code>iab\hx</code>. It is the full list of keys, from an empty editor.</dd>
+    <dt>Glyph list</dt>
+    <dd>The list of glyphs that the shaper works on. It is the only memory that the font has. The editor state is a part of this list.</dd>
+    <dt>Key {{CHIP_KEY}}</dt>
+    <dd>A key from the history that the font has not processed yet.</dd>
+    <dt>Cell {{CHIP_CELL}}</dt>
+    <dd>One character in the editor's text.</dd>
+    <dt>State {{CHIP_STATE}}</dt>
+    <dd>The current mode, for example normal or insert. Its position in the list is also the cursor position. In normal mode, the cursor is on the first cell to its right.</dd>
+    <dt>Cursor column {{CHIP_COL}}</dt>
+    <dd>A glyph that holds the cursor's column number, from 0. It is always directly to the left of the state. A font cannot count, so there is one glyph for each possible column.</dd>
+    <dt>Row base {{CHIP_BASE}}</dt>
+    <dd>An invisible glyph at the start of each screen row. The characters of that row attach to it.</dd>
+    <dt>View glyph {{CHIP_VIEW}}</dt>
+    <dd>A visible glyph in the final screen. There is one copy of each character for each column. The name <code>vm61_0</code> means "the letter a in column 0".</dd>
+    </dl>
+  </div>
+</div>
+
+<h2>From text to screen</h2>
+<p>The shaper does five things, in this order. Three of them are this font's rules.</p>
+
+<div class="pipeline">
+  <div class="stage"><h4>Typed text</h4><p><code>iab\hx</code>, one line of printable ASCII.</p></div>
+  <div class="arrow">→</div>
+  <div class="stage"><span class="table-name">cmap</span><h4>Glyphs</h4><p>Each character becomes its normal glyph.</p></div>
+  <div class="arrow">→</div>
+  <div class="stage gsub"><span class="table-name">GSUB</span><h4>Replay the keys</h4><p>32 blocks of lookups, one block for each key.</p></div>
+  <div class="arrow">→</div>
+  <div class="stage gsub"><span class="table-name">GSUB</span><h4>Build the view</h4><p>Change the text into rows, a cursor and a status line.</p></div>
+  <div class="arrow">→</div>
+  <div class="stage gpos"><span class="table-name">GPOS</span><h4>Place on a grid</h4><p>Put each glyph at its row and column.</p></div>
+</div>
+<p class="muted">The font's <code>rlig</code> feature has 2,839 lookups, and the shaper runs all of them for each history, also for a short one. These lookups also call about 2,350 smaller lookups, but only when one of their rules matches.</p>
+
+<h2>The glyph list is the memory</h2>
+<p>A font has no variables. The editor state must therefore be in the glyph list itself. While the font processes keys, the list always has this shape:</p>
+
+<figure class="layout-figure">
+  <div class="tape">{{LAYOUT_TAPE}}</div>
+  <figcaption>The list after <code>iab\</code>, with the keys <code>h</code> and <code>x</code> still waiting. The text is <code>ab</code>. The cursor is in column 1, on <code>b</code>, in normal mode.</figcaption>
+</figure>
+
+<p>From left to right:</p>
+<ul>
+  <li>The cells before the cursor.</li>
+  <li>The column counter and the state. Together they are the cursor.</li>
+  <li>The cells after the cursor. Line breaks are cells of type <code>nl</code>.</li>
+  <li>The keys that wait, in the order that you typed them.</li>
+</ul>
+<p>Each glyph on this page shows a readable label above its real glyph name. These are the glyph types:</p>
+{{LEGEND}}
+
+<h2>One key at a time</h2>
+<p>The font has one block of lookups for each key. Each block does these steps:</p>
+<ol class="steps">
+  <li><strong>Bring the next key to the cursor.</strong> The key moves left past the cells after the cursor.</li>
+  <li><strong>Read the key.</strong> Contextual rules look at the state and the key, and change the state. For example, normal mode and the key <code>i</code> give insert mode.</li>
+  <li><strong>Use the key.</strong> In insert mode, a printable key becomes a cell. In all other cases, the font deletes the key. This is why unknown keys do nothing.</li>
+  <li><strong>Move the cursor.</strong> The state and the column counter move left or right through the cells.</li>
+  <li><strong>Clean up.</strong> Temporary states change back to normal or insert mode.</li>
+</ol>
+
+<h3>Example: <code>iab\hx</code></h3>
+<p>These are the real glyph lists after each key, recorded from HarfBuzz while it shaped the font. An orange outline shows the glyphs that changed since the row above.</p>
+
+<div class="with-screen">
+  {{KEY_FRAMES}}
+  <div class="side">{{SCREEN_X}}<br>The font's output for<br><code>iab\hx</code></div>
+</div>
+
+<details>
+  <summary>Show all {{CHANGE_COUNT_X}} lookups that changed the list</summary>
+  <p class="muted">Most of the 2,839 <code>rlig</code> lookups find nothing to change. This list shows only the lookups that changed something. The name on the left is the lookup's name in <code>build_font.py</code>. In most names, the number at the end is the key step, so <code>dec6</code> belongs to key 6. Some names have a second number for the pass: <code>mv6_0</code> is key 6, pass 0. The <code>init</code> and <code>render</code> lookups belong to no key step.</p>
+  {{ALL_FRAMES}}
+</details>
+
+<h2>Moving a key to the cursor</h2>
+<p>A key must move left past the cells after the cursor. A font cannot simply swap two glyphs. It must join the pair into one temporary glyph, and then split that glyph into the same two glyphs in the opposite order. This needs one temporary glyph for each possible pair. With 95 keys and 95 types of cell, that is 9,025 glyphs.</p>
+<p>The font avoids this. First it splits the key into 7 bit glyphs. The 7 bits give the key's position in the ASCII table. Only 2 types of bit glyph exist, so the font needs only 95 × 2 temporary glyphs to move bits past cells. When the bits reach the state, the font joins them into the key again.</p>
+<p>This is the <code>x</code> key in <code>iab\hx</code>. The cursor is at the start of <code>ab</code>, so the bits must pass 2 cells.</p>
+{{BIT_FRAMES}}
+
+<h2>Why left is slow and right is fast</h2>
+<p>The shaper always scans from left to right. A rule that moves a glyph to the right puts the glyph in front of the scan, so the same rule can apply to it again in the same pass. One pass can therefore move a glyph along a full line.</p>
+<p>A rule that moves a glyph to the left puts it behind the scan. Each pass can move it only one place. The font must therefore repeat the left-move lookup once for each cell that the text can contain at that key. The bits move left, so they have the same problem.</p>
+<p>This example moves the cursor up with <code>k</code>, in the history <code>iab|cd\k</code>. The cursor starts on <code>d</code> in row 2, column 1. The state first moves left to the start of the line above. It then moves right to column 1, onto <code>b</code>.</p>
+
+<div class="with-screen">
+  {{K_FRAMES}}
+  <div class="side">{{SCREEN_K}}<br>The font's output for<br><code>iab|cd\k</code></div>
+</div>
+<p class="muted">Real Vim remembers a "desired column" when you move through short lines. This font does not. It keeps only the current column.</p>
+
+<h2>Drawing the screen</h2>
+<p>When all of the keys are processed, the list holds the final text and the cursor. Another group of GSUB lookups changes this into visible glyphs. This is the same <code>iab|cd\k</code> example.</p>
+{{RENDER_FRAMES}}
+
+<h3>Placing the glyphs</h3>
+<p>All visible glyphs have an advance width of 0. The advance width is the distance that the pen moves after a glyph. So the glyphs do not flow from left to right like normal text. GPOS places each glyph instead:</p>
+<ul>
+  <li>Each row base has one anchor point for each column, at <code>(column × 500, −row × 900)</code> in font units. 1,000 font units are equal to the font size.</li>
+  <li>Each visible glyph is a mark. It attaches to the nearest row base before it, at the anchor for its column. The column is part of the glyph's name, for example <code>vm63_0</code>.</li>
+  <li>The status line attaches to anchors at row 32, below the space for the text.</li>
+</ul>
+
+<figure>
+  {{GRID}}
+  <figcaption>The final positions from HarfBuzz for <code>iab|cd\k</code>. The blue dots show the anchor for column 0 of each row. HarfBuzz puts both base glyphs at the origin, and each base's anchors give the offsets for its row. The cursor glyph is an inverted <code>b</code>.</figcaption>
+</figure>
+
+<h2>Why there is a key limit</h2>
+<p>A font cannot loop. <code>build_font.py</code> therefore writes the block of lookups for one key 32 times. A later key can meet a longer text, so its block needs more passes for the bits and for left moves.</p>
+
+<figure>
+  {{LOOKUPS_CHART}}
+  <div class="chart-key"><span class="k-fixed">32 fixed lookups</span><span class="k-bits">Bit moves (key number + 5)</span><span class="k-left">Left moves (2 × (key number − 1))</span></div>
+  <figcaption>Lookups in each key block, for the default limit of 32 keys. The first key needs no bit moves, because the text is empty. The last key needs 131 lookups.</figcaption>
+</figure>
+
+<p>The limit is set with <code>--max-keys</code>. These are measurements from builds with different limits:</p>
+<div class="small-multiples">
+  <figure><h4>Font size</h4>{{SIZE_CHART}}</figure>
+  <figure><h4>Glyph count</h4>{{GLYPH_CHART}}</figure>
+  <figure><h4>Build time</h4>{{TIME_CHART}}</figure>
+</div>
+<p class="muted">The horizontal axis is the key limit. The green dot is the default, 32. A font can contain at most 65,535 glyphs. The README says that the view layout supports at most 36 keys.</p>
+
+<h2>Limits</h2>
+<table class="facts">
+  <tr><th>Input</th><td>One line of printable ASCII, from <code>0x20</code> to <code>0x7E</code>. <code>|</code> is Enter and <code>\</code> is Escape, because the font sees only printable characters. In the demo box, the Enter and Esc keys type them for you. You cannot type a literal <code>|</code>.</td></tr>
+  <tr><th>Length</th><td>32 keys. The font ignores the keys after that.</td></tr>
+  <tr><th>Screen</th><td>33 columns, 32 rows of text and 1 status row.</td></tr>
+  <tr><th>Speed</th><td>HarfBuzz shapes a short history in about 0.3 ms, and a history of 32 keys in about 2.3 ms.</td></tr>
+  <tr><th>Shaper</th><td>The design depends on the lookup order and on the left-to-right scan. The tests check only HarfBuzz. Other shapers can give different results.</td></tr>
+  <tr><th>Empty text</th><td>An empty history gives no glyphs, so the screen is empty until you type a key.</td></tr>
+</table>
+
+<h2>Build and test</h2>
+<pre><code>./build_font.py
+./test_vim_font.py</code></pre>
+<p>Builds are byte-reproducible. The build script needs Python 3.11 or newer and fontTools. The test script also needs uharfbuzz. Both run with uv.</p>
+
+<h2>Download</h2>
+<ul class="downloads">
+  <li><a href="Vim.ttf" download>Vim.ttf</a>, the built font.</li>
+  <li><a href="build_font.py" download>build_font.py</a>, <a href="outlines.json" download>outlines.json</a>, <a href="test_vim_font.py" download>test_vim_font.py</a> and <a href="README.md" download>README.md</a>.</li>
+  <li><a href="LICENSE-DejaVu.txt">LICENSE-DejaVu.txt</a>, the license for the DejaVu character shapes.</li>
+</ul>
+
+<footer>
+  The glyph lists on this page come from HarfBuzz. It shaped the real Vim.ttf, and the list was recorded after each lookup. The size and time measurements come from <code>build_font.py --max-keys N</code> on one machine. The character shapes come from DejaVu Sans Mono.
+</footer>
+
+</main>
+<script>
+  const editor = document.getElementById("editor");
+
+  editor.addEventListener("beforeinput", (event) => {
+    if (event.inputType !== "insertParagraph" && event.inputType !== "insertLineBreak") {
+      return;
+    }
+    event.preventDefault();
+    // execCommand is deprecated, but it is the only way to insert text that
+    // keeps the caret and the browser's native undo stack; the Range API
+    // breaks Ctrl+Z.
+    document.execCommand("insertText", false, "|");
+  });
+
+  editor.addEventListener("keydown", (event) => {
+    // During IME composition, Escape belongs to the input method (it cancels
+    // the composition), so it must not become a history key.
+    if (event.key !== "Escape" || event.isComposing) {
+      return;
+    }
+    event.preventDefault();
+    document.execCommand("insertText", false, "\\");
+  });
+</script>
+</body>
+</html>
