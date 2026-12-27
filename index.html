@@ -210,12 +210,12 @@
     </div>
     <div class="editor-notes">
       <p><strong>Limit:</strong> one raw line, up to 32 printable ASCII keys (0x20 to 0x7E).</p>
-      <p><strong>Failure:</strong> Enter adds an HTML line break the font does not read; use <code>|</code> instead of Enter. Keys past 32 stay in the raw text and are not rendered.</p>
+      <p><strong>Failure:</strong> Keys past 32 stay in the raw text and are not rendered.</p>
       <p><strong>Recovery:</strong> open Show raw history and remove extra keys beyond 32 with Backspace, or select all and clear with Ctrl+A then Backspace.</p>
     </div>
   </div>
 
-  <p class="meta">Clear the screen with Ctrl+A then Backspace and type. <code>|</code> starts a new line, <code>\</code> leaves insert mode. Backspace removes the last raw key, which is undo.</p>
+  <p class="meta">Clear the screen with Ctrl+A then Backspace and type. Enter types <code>|</code> to start a new line, Esc types <code>\</code> to leave insert mode. Backspace removes the last raw key, which is undo.</p>
 
   <h2>Keys</h2>
   <p>Normal mode: <code>i</code> insert before the cursor, <code>a</code> insert after it, <code>h</code> and <code>l</code> move, <code>x</code> deletes a character, <code>j</code> and <code>k</code> move between lines, <code>0</code> and <code>$</code> jump to line ends, <code>dd</code> deletes the line. Insert mode takes printable ASCII, <code>|</code> for a line break, and <code>\</code> to leave insert mode.</p>
@@ -243,5 +243,29 @@
     <li><a href="LICENSE-DejaVu.txt">LICENSE-DejaVu.txt</a> for the DejaVu character outlines</li>
   </ul>
 </main>
+<script>
+  const editor = document.getElementById("editor");
+
+  editor.addEventListener("beforeinput", (event) => {
+    if (event.inputType !== "insertParagraph" && event.inputType !== "insertLineBreak") {
+      return;
+    }
+    event.preventDefault();
+    // execCommand is deprecated, but it is the only way to insert text that
+    // keeps the caret and the browser's native undo stack; the Range API
+    // breaks Ctrl+Z.
+    document.execCommand("insertText", false, "|");
+  });
+
+  editor.addEventListener("keydown", (event) => {
+    // During IME composition, Escape belongs to the input method (it cancels
+    // the composition), so it must not become a history key.
+    if (event.key !== "Escape" || event.isComposing) {
+      return;
+    }
+    event.preventDefault();
+    document.execCommand("insertText", false, "\\");
+  });
+</script>
 </body>
 </html>

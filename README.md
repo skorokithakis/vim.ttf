@@ -41,8 +41,9 @@ Try it live at <https://skorokithakis.github.io/vim.ttf/>, or open `index.html`
 in a browser. GitHub Pages serves the repository root from `main`, so every
 push redeploys the demo. The editable box holds one raw history line.
 The checkbox switches the same editable element between `Vim.ttf` and a system
-monospace font, which shows the raw history on one line. The page has no
-scripts, and the font loads from the `Vim.ttf` file next to the page.
+monospace font, which shows the raw history on one line. Enter types `|` and
+Esc types `\`, so the history stays valid without reading the instructions. The
+font loads from the `Vim.ttf` file next to the page.
 
 Example histories:
 
