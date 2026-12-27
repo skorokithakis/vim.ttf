@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 HOST = "0.0.0.0"
 DEFAULT_PORT = 8000
 ROUTES: dict[str, tuple[str, str]] = {
-    "/": ("demo.html", "text/html; charset=utf-8"),
+    "/": ("index.html", "text/html; charset=utf-8"),
     "/Vim.ttf": ("Vim.ttf", "font/ttf"),
     "/build_font.py": ("build_font.py", "text/plain; charset=utf-8"),
     "/outlines.json": ("outlines.json", "application/json"),

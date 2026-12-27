@@ -24,10 +24,12 @@ key, outlines, and reproducible builds.
 
 ## Demo
 
-Open `demo.html` in a browser. The editable box holds one raw history line.
+Try it live at <https://skorokithakis.github.io/vim.ttf/>, or open `index.html`
+in a browser. GitHub Pages serves the repository root from `main`, so every
+push redeploys the demo. The editable box holds one raw history line.
 The checkbox switches the same editable element between `Vim.ttf` and a system
 monospace font, which shows the raw history on one line. The page has no
-scripts, and the font loads from the local file next to the page.
+scripts, and the font loads from the `Vim.ttf` file next to the page.
 
 Example histories:
 
