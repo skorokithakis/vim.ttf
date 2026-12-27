@@ -306,6 +306,7 @@
       <li><code>i</code> and <code>a</code> start insert mode.</li>
       <li>Enter types <code>|</code> to start a new line. Esc types <code>\</code> to leave insert mode.</li>
       <li><code>h</code> <code>j</code> <code>k</code> <code>l</code> <code>0</code> <code>$</code> move the cursor. <code>x</code> and <code>dd</code> delete.</li>
+      <li>Other keys, such as <code>o</code>, <code>O</code> and <code>u</code>, do nothing in normal mode. A <code>|</code> typed in normal mode also does nothing.</li>
       <li>Backspace removes the last key. This is undo and raises the remaining-key count.</li>
       <li>The font reads at most 128 keys; the status row shows how many raw keys remain, reaching <code>0</code> at 128. The live document holds at most 31 cells and line breaks; further insertions are ignored until editing or deletion frees space.</li>
       <li>To start again, press Ctrl+A and then Backspace.</li>
